@@ -1,0 +1,14 @@
+{
+  "methods": ["google", "email"],
+  "headline": "Welcome to Creative Engine",
+  "subtitle": "Sign in with Google or get a secure sign-in link by email. No phone number or SMS required.",
+  "style": {
+    "mode": "dark",
+    "accentColor": "#8bb8f0",
+    "backgroundColor": "#080b12",
+    "panelColor": "#101a28",
+    "textColor": "#edf1f8",
+    "fontFamily": "Manrope, system-ui, sans-serif",
+    "borderRadius": 12
+  }
+}
