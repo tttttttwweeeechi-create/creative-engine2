@@ -30,8 +30,6 @@ services:
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3000}
       MEDIA_DIR: /app/data/media
       PRIVATE_MEDIA_DIR: /app/data/private-media
-      LOCAL_AI_BASE_URL: ${LOCAL_AI_BASE_URL:-}
-      LOCAL_AI_MODEL: ${LOCAL_AI_MODEL:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_MODEL: ${AI_MODEL:-}
       AI_API_KEY: ${AI_API_KEY:-}
