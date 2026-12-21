@@ -33,11 +33,11 @@ async function issueToken(pool,userId,purpose,minutes) {
   return token;
 }
 
-export async function sendVerificationEmail(pool,user) {
+export async function sendVerificationEmail(pool,user,deliverEmail=sendEmail) {
   if (!emailConfigured()) return false;
   const token = await issueToken(pool,user.id,'email_verification',1440);
   const link = publicUrl()+'/?verify='+encodeURIComponent(token);
-  const sent = await sendEmail({
+  const sent = await deliverEmail({
     to:user.email,
     subject:'Verify your Creative Engine email',
     html:'<p>Confirm your email address for Creative Engine.</p><p><a href="'+link+'">Verify email address</a></p><p>This link expires in 24 hours.</p>'
@@ -46,7 +46,7 @@ export async function sendVerificationEmail(pool,user) {
   return sent;
 }
 
-export function createAuthEmailRouter({pool,auth}) {
+export function createAuthEmailRouter({pool,auth,deliverEmail=sendEmail}) {
   const router = express.Router();
 
   router.post('/password-reset/request', async (req,res) => {
@@ -57,7 +57,7 @@ export function createAuthEmailRouter({pool,auth}) {
         if (user.rowCount) {
           const token = await issueToken(pool,user.rows[0].id,'password_reset',30);
           const link = publicUrl()+'/?reset='+encodeURIComponent(token);
-          const sent = await sendEmail({
+          const sent = await deliverEmail({
             to:email,
             subject:'Reset your Creative Engine password',
             html:'<p>A password reset was requested for your Creative Engine account.</p><p><a href="'+link+'">Reset password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>'
@@ -99,7 +99,7 @@ export function createAuthEmailRouter({pool,auth}) {
     if (req.user.emailVerifiedAt) return res.json({ok:true,message:'Your email address is already verified.'});
     if (!emailConfigured()) return res.status(503).json({ok:false,error:'Email delivery is not configured on this server yet.'});
     try {
-      const sent = await sendVerificationEmail(pool,req.user);
+      const sent = await sendVerificationEmail(pool,req.user,deliverEmail);
       if (!sent) return res.status(502).json({ok:false,error:'The verification email could not be sent. Try again later.'});
       res.json({ok:true,message:'Verification email sent.'});
     } catch (error) {
