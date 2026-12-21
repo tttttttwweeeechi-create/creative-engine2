@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "api:start": "node server/index.mjs",
     "api:dev": "node --watch --env-file-if-exists=.env server/index.mjs",
-    "api:check": "node --check server/index.mjs"
+    "api:check": "node --check server/index.mjs",
+    "start": "npm run api:start"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
