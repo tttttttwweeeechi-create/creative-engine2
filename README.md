@@ -20,7 +20,7 @@ For production, run `npm run build` then `npm run start`. The server serves the 
 
 ## Provider configuration
 
-- AI planning and visual Auto Edit: reuse the OpenAI-compatible DeepSeek/Xkiro endpoint (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`) or configure the Gemini API (`GEMINI_API_KEY`, `GEMINI_TEXT_MODEL`). Auto Edit needs a vision-capable model.
+- AI planning and visual Auto Edit: reuse the OpenAI-compatible DeepSeek/Xkiro endpoint (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`), Google Gemini (`GEMINI_API_KEY`, `GEMINI_TEXT_MODEL`), or Hugging Face Inference Providers (`HF_TOKEN`, `HF_CHAT_MODEL`, `HF_VISION_MODEL`). Auto Edit needs a vision-capable model.
 - Image generation: Google Gemini (`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`) or Hugging Face Inference Providers (`HF_TOKEN`, `HF_IMAGE_MODEL`); an OpenAI-compatible image API remains an optional fallback.
 - Optional OpenAI-compatible image fallback: `IMAGE_API_KEY`, `IMAGE_API_BASE_URL`, `IMAGE_MODEL`.
 - Video generation: `RUNWAY_API_KEY`.
