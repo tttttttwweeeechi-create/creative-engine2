@@ -57,6 +57,20 @@ const members = await call('/api/team', { cookie: ownerCookie });
 assert(members.data.members?.length === 2, 'Team invitation acceptance failed.');
 
 
+
+const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII=';
+const uploaded = await call('/api/assets', { method:'POST', cookie:ownerCookie, body:{ name:'tiny.png', mimeType:'image/png', dataBase64:pngBase64 } });
+assert(uploaded.data.asset?.id && uploaded.data.asset?.fileUrl, 'Private media upload failed.');
+const assetList = await call('/api/assets', { cookie:ownerCookie });
+assert(assetList.data.items?.some(item=>item.id===uploaded.data.asset.id), 'Uploaded asset is missing from the library.');
+const assetFile = await fetch(base + uploaded.data.asset.fileUrl, { headers:{ Cookie:ownerCookie } });
+assert(assetFile.ok && assetFile.headers.get('content-type')==='image/png', 'Authenticated media download failed.');
+const forbiddenAsset = await fetch(base + uploaded.data.asset.fileUrl, { headers:{ Cookie:memberCookie } });
+assert(forbiddenAsset.status===404, 'Another account must not read a private media asset.');
+await call('/api/assets/'+uploaded.data.asset.id, { method:'DELETE', cookie:ownerCookie });
+const deletedAsset = await fetch(base + uploaded.data.asset.fileUrl, { headers:{ Cookie:ownerCookie } });
+assert(deletedAsset.status===404, 'Deleted media asset remained accessible.');
+
 const billing = await call('/api/billing/status', { cookie: ownerCookie });
 assert(billing.data.enabled === false && billing.data.mode === 'disabled', 'Billing is not explicitly disabled.');
 const paymentAttempt = await fetch(base + '/api/billing/initialize', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ownerCookie }, body: JSON.stringify({ planId: 'creator' }) });
@@ -64,4 +78,4 @@ assert(paymentAttempt.status === 503, 'Payment initialization must remain disabl
 const unsafeDocs = await fetch(base + '/api/providers/learn', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ownerCookie }, body: JSON.stringify({ providerName: 'test', docsUrl: 'http://127.0.0.1/' }) });
 assert(unsafeDocs.status === 400, 'Provider learner must reject non-HTTPS/private-network URLs.');
 
-console.log('Independent API smoke tests passed: health, registration/session, project save/history/restore, export idempotency, team project and invitation join.');
+console.log('Independent API smoke tests passed: health, registration/session, project save/history/restore, export idempotency, private media upload/authorization/deletion, team project and invitation join.');
