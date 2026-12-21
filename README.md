@@ -50,14 +50,14 @@ The independent branch currently includes:
 - Email/password accounts with signed HTTP-only sessions.
 - PostgreSQL cloud projects, optimistic save-conflict checks, 10 recovery versions and restore.
 - Authenticated private media library API for image, audio and video uploads (8 MB per file), listing, download and deletion. Files are stored outside the public `/media` directory and are owner-scoped.
-- Shared team board, role-based invitations and shareable invite links (automatic invitation email is not connected).
+- Isolated team workspaces, role-based invitations and shareable invite links (automatic invitation email is not connected).
 - Export usage tracking and idempotent reserve/complete/release endpoints; in-app billing remains disabled.
 - AI production plans, storyboards, caption drafts, 3D scene specifications, editor command proposals and a safe official-documentation learner.
 - Vision-based Auto Edit planning when the selected AI model supports image input.
 - Image generation, Runway text/image-to-video task handling and ElevenLabs voices/audio/music/transcription.
 - Local editor autosave and local export remain independent of cloud sign-in.
 
-Still to complete and verify: account email verification/password recovery, Google OAuth, full end-to-end browser tests, real-device PWA installation, and native APK/desktop installer packaging. Native APK/desktop installers are not yet packaged. Video multi-track export and provider-generated assets need real-account integration tests.
+Still to complete and verify: account email verification/password recovery, Google OAuth, full end-to-end browser tests, real-device PWA installation, and native APK/desktop installer packaging. Workspace member lists, invitations and shared projects are now scoped to a workspace, with cross-workspace denial covered by the API smoke test. Native APK/desktop installers are not yet packaged. Video multi-track export and provider-generated assets need real-account integration tests.
 
 CI currently verifies Node server syntax, the Vite production build, and that the frontend no longer imports the AppDeploy client. Passing CI does not prove live provider credentials, database provisioning or deployed app behavior.
 
