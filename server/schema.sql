@@ -2,6 +2,8 @@ CREATE TABLE IF NOT EXISTS ce_users (
  id UUID PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
  display_name TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE ce_users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+ALTER TABLE ce_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS ce_projects (
  id UUID PRIMARY KEY, owner_id UUID NOT NULL REFERENCES ce_users(id) ON DELETE CASCADE,
  name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', project_data JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -98,3 +100,14 @@ CREATE TABLE IF NOT EXISTS ce_assets (
  UNIQUE(owner_id,storage_key)
 );
 CREATE INDEX IF NOT EXISTS ce_assets_owner_created_idx ON ce_assets(owner_id,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ce_auth_tokens (
+ id UUID PRIMARY KEY,
+ user_id UUID NOT NULL REFERENCES ce_users(id) ON DELETE CASCADE,
+ purpose TEXT NOT NULL CHECK (purpose IN ('email_verification','password_reset')),
+ token_hash TEXT NOT NULL UNIQUE,
+ expires_at TIMESTAMPTZ NOT NULL,
+ consumed_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ce_auth_tokens_user_purpose_idx ON ce_auth_tokens(user_id,purpose,created_at DESC);
