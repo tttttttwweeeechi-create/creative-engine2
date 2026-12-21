@@ -201,6 +201,7 @@ app.post('/api/projects',auth,async(req,res)=>{
   }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Project save failed',e);res.status(500).json({ok:false,error:'Could not save this project.'});}
   finally{client.release();}
 });
+app.get('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,project_data,updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true,id:r.rows[0].id,name:r.rows[0].name,updatedAt:r.rows[0].updatedAt,projectData:JSON.stringify(r.rows[0].project_data)});});
 app.get('/api/projects/:id/versions',auth,async(req,res)=>{
   const owner=await pool.query('SELECT id FROM ce_projects WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);
   if(!owner.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});
