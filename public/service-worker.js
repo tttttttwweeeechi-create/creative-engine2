@@ -9,7 +9,7 @@ self.addEventListener('install', (event) => {
       if (index) {
         const html = await index.text();
         const assets = Array.from(
-          html.matchAll(/(?:src|href)=["']([^"']+\\.(?:js|css)(?:\\?[^"']*)?)["']/g),
+          html.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css)(?:\?[^"']*)?)["']/g),
           match => match[1]
         );
         if (assets.length) await cache.addAll(assets);
