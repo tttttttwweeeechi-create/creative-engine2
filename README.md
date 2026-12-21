@@ -26,7 +26,7 @@ For production, run `npm run build` then `npm run start`. The server serves the 
 
 ## Provider configuration
 
-- AI planning and visual Auto Edit: reuse the OpenAI-compatible DeepSeek/Xkiro endpoint (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`), Google Gemini (`GEMINI_API_KEY`, `GEMINI_TEXT_MODEL`), or Hugging Face Inference Providers (`HF_TOKEN`, `HF_CHAT_MODEL`, `HF_VISION_MODEL`). Auto Edit needs a vision-capable model.
+- AI planning and visual Auto Edit: optionally run a local Ollama server on the same host and set `LOCAL_AI_BASE_URL=http://127.0.0.1:11434/v1` plus `LOCAL_AI_MODEL=llama3.2` (or another model installed in Ollama). No cloud API key is needed for this local text model. The local endpoint is deliberately restricted to localhost. Alternatively use the OpenAI-compatible DeepSeek/Xkiro endpoint (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`), Google Gemini (`GEMINI_API_KEY`, `GEMINI_TEXT_MODEL`), or Hugging Face Inference Providers (`HF_TOKEN`, `HF_CHAT_MODEL`, `HF_VISION_MODEL`). Vision-based Auto Edit requires a local vision model or compatible cloud vision provider.
 - Image generation: Google Gemini (`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`) or Hugging Face Inference Providers (`HF_TOKEN`, `HF_IMAGE_MODEL`); an OpenAI-compatible image API remains an optional fallback.
 - Optional OpenAI-compatible image fallback: `IMAGE_API_KEY`, `IMAGE_API_BASE_URL`, `IMAGE_MODEL`.
 - Video generation: `RUNWAY_API_KEY`.
