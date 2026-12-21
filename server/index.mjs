@@ -70,7 +70,7 @@ app.get('/api/assets',auth,async(req,res)=>{
   res.json({ok:true,items:r.rows});
 });
 app.post('/api/assets',auth,async(req,res)=>{
-  const name=path.basename(String(req.body?.name||'asset').replace(/[\\/\\\\]/g,'_')).slice(0,120)||'asset';
+  const name=String(req.body?.name||'asset').replace(/[^a-zA-Z0-9._ -]/g,'_').slice(0,120)||'asset';
   const mime=String(req.body?.mimeType||'').toLowerCase();
   const encoded=String(req.body?.dataBase64||'');
   const type=ASSET_TYPES[mime];
@@ -97,7 +97,7 @@ app.get('/api/assets/:id/file',auth,async(req,res)=>{
   const filePath=path.join(privateMediaDir,req.user.id,r.rows[0].storageKey);
   res.setHeader('Content-Type',r.rows[0].mimeType);
   res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Content-Disposition','inline; filename="'+r.rows[0].name.replace(/["\\\\\\r\\n]/g,'_')+'"');
+  res.setHeader('Content-Disposition','inline; filename="'+r.rows[0].name.replace(/[^a-zA-Z0-9._ -]/g,'_')+'"');
   res.sendFile(filePath,err=>{if(err&&!res.headersSent)res.status(err.statusCode===404?404:500).json({ok:false,error:'Media file could not be read.'});});
 });
 app.delete('/api/assets/:id',auth,async(req,res)=>{
