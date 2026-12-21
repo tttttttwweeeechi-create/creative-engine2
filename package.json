@@ -11,7 +11,8 @@
     "api:dev": "node --watch --env-file-if-exists=.env server/index.mjs",
     "api:check": "node --check server/index.mjs",
     "start": "npm run api:start",
-    "api:smoke": "node server/smoke.mjs"
+    "api:smoke": "node server/smoke.mjs",
+    "test": "node --test server/*.test.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
