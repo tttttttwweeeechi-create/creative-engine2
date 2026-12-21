@@ -24,7 +24,7 @@ app.use(cors({ origin: process.env.APP_ORIGIN || false, credentials: true }));
 app.use(express.json({ limit: '20mb' }));
 app.use('/media', express.static(mediaDir, { fallthrough: false, immutable: true, maxAge: '1y' }));
 app.use('/api/auth', rateLimit({ windowMs: 900000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }));
-app.use('/api/ai', rateLimit({ windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false }));
+app.use(['/api/intelligence', '/api/motion', '/api/vision', '/api/providers/elevenlabs'], rateLimit({ windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false }));
 
 function setSession(res, user) {
   const token = jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '7d', issuer: 'creative-engine-2' });
