@@ -1,16 +1,27 @@
 {
-  "name": "vite-react-app",
+  "name": "creative-engine-2",
   "private": true,
-  "version": "0.0.1",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "api:start": "node server/index.mjs",
+    "api:dev": "node --watch --env-file-if-exists=.env server/index.mjs",
+    "api:check": "node --check server/index.mjs"
   },
   "dependencies": {
     "@appdeploy/client": "latest",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
     "lucide-react": "^0.469.0",
+    "pg": "^8.13.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
