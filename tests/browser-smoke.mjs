@@ -100,6 +100,60 @@ try {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Continue with Google' }).click();
   await page.getByRole('alert').filter({ hasText: 'Google sign-in has not been configured by the server administrator yet.' }).waitFor({ timeout: 15000 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'New video', exact: true }).click();
+
+  const generatedVideo = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext('2d');
+    if (!context || !canvas.captureStream || !window.MediaRecorder) throw new Error('Browser video test APIs are unavailable.');
+    const stream = canvas.captureStream(15);
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm';
+    const recorder = new MediaRecorder(stream, { mimeType });
+    const chunks = [];
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    const start = performance.now();
+    while (performance.now() - start < 1200) {
+      const phase = (performance.now() - start) / 1200;
+      context.fillStyle = phase < 0.5 ? '#164e63' : '#7c3aed';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = '#ffffff';
+      context.font = 'bold 24px sans-serif';
+      context.fillText('CE2 export test', 24, 92);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    recorder.stop();
+    await stopped;
+    stream.getTracks().forEach(track => track.stop());
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    return { base64: btoa(binary), size: blob.size };
+  });
+  assert.ok(generatedVideo.size > 1000, 'The synthetic browser video fixture should contain encoded frames.');
+  await page.locator('input[type="file"][accept="video/*"]').setInputFiles({
+    name: 'ce2-export-smoke.webm',
+    mimeType: 'video/webm',
+    buffer: Buffer.from(generatedVideo.base64, 'base64'),
+  });
+  await page.waitForFunction(() => {
+    const video = document.querySelector('video');
+    return Boolean(video && Number.isFinite(video.duration) && video.duration > 0);
+  }, { timeout: 20000 });
+  await page.locator('button.export-btn').first().click();
+  const exportDialog = page.getByRole('dialog', { name: 'Export settings' });
+  await exportDialog.waitFor();
+  const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
+  await exportDialog.getByRole('button', { name: 'Export Video', exact: true }).click();
+  const exportedVideo = await downloadPromise;
+  assert.match(exportedVideo.suggestedFilename(), /\.(webm|mp4)$/i, 'A real browser video export should produce a downloadable video file.');
+
 
   assert.deepEqual(pageErrors, [], 'The app should not throw uncaught browser errors during online, offline, or account flows.');
   process.stdout.write('Browser smoke tests passed: app render, API/database, PWA offline shell, account registration/login, and Google OAuth fallback.\n');
