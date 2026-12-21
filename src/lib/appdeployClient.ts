@@ -25,11 +25,11 @@ export const api = {
 };
 
 export const auth = {
-  async getUser(): Promise<{ userId: string; email?: string; name?: string } | null> {
+  async getUser(): Promise<{ userId: string; email?: string; name?: string; emailVerified?: boolean } | null> {
     try {
-      const response = await api.get<{ user: { id: string; email: string; displayName: string } }>('/api/auth/me');
+      const response = await api.get<{ user: { id: string; email: string; displayName: string; emailVerified?: boolean } }>('/api/auth/me');
       const user = response.data.user;
-      return user ? { userId: user.id, email: user.email, name: user.displayName } : null;
+      return user ? { userId: user.id, email: user.email, name: user.displayName, emailVerified: Boolean(user.emailVerified) } : null;
     } catch (error) {
       if (error instanceof Error && /sign in|session|unauthorized/i.test(error.message)) return null;
       throw error;
