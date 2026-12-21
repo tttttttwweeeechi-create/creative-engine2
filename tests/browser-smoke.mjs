@@ -144,8 +144,9 @@ try {
   });
   try {
     await page.waitForFunction(() => {
-      const video = document.querySelector('video');
-      return Boolean(video && Number.isFinite(video.duration) && video.duration > 0);
+      return Array.from(document.querySelectorAll('video')).some(video =>
+        Number.isFinite(video.duration) && video.duration > 0
+      );
     }, undefined, { timeout: 20000 });
   } catch {
     const diagnostics = await page.evaluate(() => ({
