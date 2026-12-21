@@ -18,6 +18,9 @@ const outsiderEmail = 'ce-outsider-' + suffix + '@example.test';
 
 const health = await call('/api/health');
 assert(health.data.ok && health.data.database === 'connected', 'Health/database check failed.');
+const googleStart = await fetch(base+'/api/auth/google', {redirect:'manual'});
+assert(googleStart.status===302 && googleStart.headers.get('location')?.includes('authError=google_not_configured'), 'Google sign-in must explain when OAuth credentials are not configured.');
+
 
 const first = await call('/api/auth/register', { method: 'POST', body: { email: firstEmail, password, displayName: 'Smoke Owner' } });
 const ownerCookie = first.response.headers.get('set-cookie')?.split(';')[0];
