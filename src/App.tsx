@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, auth, invitesClient } from '@appdeploy/client';
+import { api, auth, invitesClient } from './lib/appdeployClient';
 import {
   AudioLines,
   Captions,
@@ -494,6 +494,12 @@ export default function App() {
   const [accountUser, setAccountUser] = useState<{ userId: string; email?: string; name?: string } | null>(null);
   const [accountLoading, setAccountLoading] = useState(true);
   const [accountError, setAccountError] = useState('');
+  const [accountAuthOpen, setAccountAuthOpen] = useState(false);
+  const [accountAuthMode, setAccountAuthMode] = useState<'login' | 'register'>('login');
+  const [accountAuthEmail, setAccountAuthEmail] = useState('');
+  const [accountAuthPassword, setAccountAuthPassword] = useState('');
+  const [accountAuthName, setAccountAuthName] = useState('');
+  const [accountAuthBusy, setAccountAuthBusy] = useState(false);
   const [cloudProjects, setCloudProjects] = useState<Array<{ id: string; name: string; updatedAt: string; sizeBytes: number }>>([]);
   const [cloudProjectsLoading, setCloudProjectsLoading] = useState(false);
   const [cloudProjectBusy, setCloudProjectBusy] = useState(false);
@@ -774,9 +780,53 @@ export default function App() {
 
   const startAccountSignIn = async () => {
     setAccountError('');
-    try { await auth.signInWithRedirect(); }
-    catch (err) { setAccountError(err instanceof Error ? err.message : 'Sign-in could not start. Please retry.'); }
+    setAccountAuthMode('login');
+    setAccountAuthOpen(true);
   };
+
+  const submitAccountAuth = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (accountAuthBusy) return;
+    setAccountAuthBusy(true);
+    setAccountError('');
+    try {
+      const endpoint = accountAuthMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const response = await api.post<{ user: { id: string; email: string; displayName: string } }>(endpoint, {
+        email: accountAuthEmail.trim(), password: accountAuthPassword,
+        ...(accountAuthMode === 'register' ? { displayName: accountAuthName.trim() } : {}),
+      });
+      const user = response.data.user;
+      setAccountUser({ userId: user.id, email: user.email, name: user.displayName });
+      setAccountAuthOpen(false);
+      setAccountAuthPassword('');
+      setAccountError('');
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Account access failed. Please try again.');
+    } finally {
+      setAccountAuthBusy(false);
+    }
+  };
+
+  const renderAccountAuthDialog = () => accountAuthOpen ? (
+    <div className="restore-project-backdrop" role="dialog" aria-modal="true" aria-labelledby="account-auth-title">
+      <section className="restore-project-card">
+        <span className="restore-project-icon"><LockKeyhole size={25} /></span>
+        <h2 id="account-auth-title">{accountAuthMode === 'register' ? 'Create your Creative Engine account' : 'Sign in to Creative Engine'}</h2>
+        <p>Your account and saved projects will be hosted by Creative Engine's independent backend.</p>
+        <form onSubmit={submitAccountAuth} className="account-auth-form">
+          {accountAuthMode === 'register' && <label>Your name<input value={accountAuthName} onChange={event => setAccountAuthName(event.target.value)} autoComplete="name" maxLength={80} placeholder="Display name" /></label>}
+          <label>Email address<input type="email" value={accountAuthEmail} onChange={event => setAccountAuthEmail(event.target.value)} autoComplete="email" required placeholder="you@example.com" /></label>
+          <label>Password<input type="password" value={accountAuthPassword} onChange={event => setAccountAuthPassword(event.target.value)} autoComplete={accountAuthMode === 'register' ? 'new-password' : 'current-password'} minLength={accountAuthMode === 'register' ? 10 : 1} required placeholder={accountAuthMode === 'register' ? 'At least 10 characters' : 'Your password'} /></label>
+          {accountError && <div className="ai-lab-error" role="alert">{accountError}</div>}
+          <div className="restore-project-actions">
+            <button type="button" onClick={() => { setAccountAuthOpen(false); setAccountError(''); }}>Cancel</button>
+            <button type="submit" disabled={accountAuthBusy}>{accountAuthBusy ? 'Please wait…' : accountAuthMode === 'register' ? 'Create account' : 'Sign in'}</button>
+          </div>
+        </form>
+        <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode(mode => mode === 'login' ? 'register' : 'login'); setAccountError(''); }}>{accountAuthMode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</button>
+      </section>
+    </div>
+  ) : null;
 
   const signOutAccount = async () => {
     try {
@@ -3171,6 +3221,7 @@ export default function App() {
 
   return homeScreen ? (
     <div className="home-shell" data-theme={themeMode}>
+      {renderAccountAuthDialog()}
       <header className="home-topbar">
         <div className="home-pro" aria-label="Creative Engine workspace">
           <Sparkles size={17} />
@@ -3693,6 +3744,7 @@ export default function App() {
     </div>
   ) : (
     <div className={'editor-app ' + (workspaceCompact ? 'workspace-compact' : '')} data-theme={themeMode} data-device={deviceMode}>
+      {renderAccountAuthDialog()}
       {pendingSavedProject && (
         <div className="restore-project-backdrop" role="dialog" aria-modal="true" aria-labelledby="restore-project-title">
           <section className="restore-project-card">
