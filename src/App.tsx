@@ -491,11 +491,13 @@ export default function App() {
 
 
 
-  const [accountUser, setAccountUser] = useState<{ userId: string; email?: string; name?: string } | null>(null);
+  const [accountUser, setAccountUser] = useState<{ userId: string; email?: string; name?: string; emailVerified?: boolean } | null>(null);
   const [accountLoading, setAccountLoading] = useState(true);
   const [accountError, setAccountError] = useState('');
   const [accountAuthOpen, setAccountAuthOpen] = useState(false);
-  const [accountAuthMode, setAccountAuthMode] = useState<'login' | 'register'>('login');
+  const [accountAuthMode, setAccountAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+  const [accountAuthToken, setAccountAuthToken] = useState('');
+  const [accountAuthConfirm, setAccountAuthConfirm] = useState('');
   const [accountAuthEmail, setAccountAuthEmail] = useState('');
   const [accountAuthPassword, setAccountAuthPassword] = useState('');
   const [accountAuthName, setAccountAuthName] = useState('');
@@ -788,22 +790,73 @@ export default function App() {
     setAccountAuthOpen(true);
   };
 
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const resetToken = url.searchParams.get('reset');
+    const verifyToken = url.searchParams.get('verify');
+    if (resetToken) {
+      setAccountAuthToken(resetToken);
+      setAccountAuthMode('reset');
+      setAccountAuthOpen(true);
+      setAccountError('');
+    }
+    if (verifyToken) {
+      setAccountAuthMode('login');
+      setAccountAuthOpen(true);
+      api.post('/api/auth/email-verification/confirm', { token: verifyToken })
+        .then(() => setAccountError('Email verified successfully. You can now sign in.'))
+        .catch(error => setAccountError(error instanceof Error ? error.message : 'Email verification failed.'));
+    }
+    if (resetToken || verifyToken) {
+      url.searchParams.delete('reset');
+      url.searchParams.delete('verify');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  }, []);
+
+  const startAccountSignIn = async () => {
+    setAccountError('');
+    setAccountAuthMode('login');
+    setAccountAuthOpen(true);
+  };
+
   const submitAccountAuth = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (accountAuthBusy) return;
     setAccountAuthBusy(true);
     setAccountError('');
     try {
+      if (accountAuthMode === 'forgot') {
+        const response = await api.post<{message:string}>('/api/auth/password-reset/request', { email: accountAuthEmail.trim() });
+        setAccountError(response.data.message || 'If an account exists, a reset link will be sent.');
+        return;
+      }
+      if (accountAuthMode === 'reset') {
+        if (accountAuthPassword !== accountAuthConfirm) {
+          setAccountError('The two passwords do not match.');
+          return;
+        }
+        const response = await api.post<{message:string}>('/api/auth/password-reset/confirm', { token: accountAuthToken, password: accountAuthPassword });
+        setAccountAuthPassword('');
+        setAccountAuthConfirm('');
+        setAccountAuthToken('');
+        setAccountAuthMode('login');
+        setAccountError(response.data.message || 'Password updated. Sign in with your new password.');
+        return;
+      }
       const endpoint = accountAuthMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const response = await api.post<{ user: { id: string; email: string; displayName: string } }>(endpoint, {
+      const response = await api.post<{ user: { id: string; email: string; displayName: string; emailVerified?: boolean }; emailVerificationSent?: boolean }>(endpoint, {
         email: accountAuthEmail.trim(), password: accountAuthPassword,
         ...(accountAuthMode === 'register' ? { displayName: accountAuthName.trim() } : {}),
       });
       const user = response.data.user;
-      setAccountUser({ userId: user.id, email: user.email, name: user.displayName });
+      setAccountUser({ userId: user.id, email: user.email, name: user.displayName, emailVerified: Boolean(user.emailVerified) });
       setAccountAuthOpen(false);
       setAccountAuthPassword('');
       setAccountError('');
+      if (accountAuthMode === 'register') {
+        notify(response.data.emailVerificationSent ? 'Account created. Check your email to verify your address.' : 'Account created. Email verification is available when email delivery is configured.');
+      }
     } catch (err) {
       setAccountError(err instanceof Error ? err.message : 'Account access failed. Please try again.');
     } finally {
@@ -815,19 +868,21 @@ export default function App() {
     <div className="restore-project-backdrop" role="dialog" aria-modal="true" aria-labelledby="account-auth-title">
       <section className="restore-project-card">
         <span className="restore-project-icon"><LockKeyhole size={25} /></span>
-        <h2 id="account-auth-title">{accountAuthMode === 'register' ? 'Create your Creative Engine account' : 'Sign in to Creative Engine'}</h2>
-        <p>Your account and saved projects will be hosted by Creative Engine's independent backend.</p>
+        <h2 id="account-auth-title">{accountAuthMode === 'register' ? 'Create your Creative Engine account' : accountAuthMode === 'forgot' ? 'Reset your password' : accountAuthMode === 'reset' ? 'Choose a new password' : 'Sign in to Creative Engine'}</h2>
+        <p>{accountAuthMode === 'forgot' ? 'Enter your account email. If it exists and email delivery is configured, we will send a reset link.' : accountAuthMode === 'reset' ? 'Choose a new password for your Creative Engine account.' : 'Your account and saved projects will be hosted by Creative Engine’s independent backend.'}</p>
         <form onSubmit={submitAccountAuth} className="account-auth-form">
           {accountAuthMode === 'register' && <label>Your name<input value={accountAuthName} onChange={event => setAccountAuthName(event.target.value)} autoComplete="name" maxLength={80} placeholder="Display name" /></label>}
-          <label>Email address<input type="email" value={accountAuthEmail} onChange={event => setAccountAuthEmail(event.target.value)} autoComplete="email" required placeholder="you@example.com" /></label>
-          <label>Password<input type="password" value={accountAuthPassword} onChange={event => setAccountAuthPassword(event.target.value)} autoComplete={accountAuthMode === 'register' ? 'new-password' : 'current-password'} minLength={accountAuthMode === 'register' ? 10 : 1} required placeholder={accountAuthMode === 'register' ? 'At least 10 characters' : 'Your password'} /></label>
+          {accountAuthMode !== 'reset' && <label>Email address<input type="email" value={accountAuthEmail} onChange={event => setAccountAuthEmail(event.target.value)} autoComplete="email" required placeholder="you@example.com" /></label>}
+          {accountAuthMode !== 'forgot' && <label>{accountAuthMode === 'reset' ? 'New password' : 'Password'}<input type="password" value={accountAuthPassword} onChange={event => setAccountAuthPassword(event.target.value)} autoComplete={accountAuthMode === 'register' || accountAuthMode === 'reset' ? 'new-password' : 'current-password'} minLength={accountAuthMode === 'register' || accountAuthMode === 'reset' ? 10 : 1} required placeholder={accountAuthMode === 'register' || accountAuthMode === 'reset' ? 'At least 10 characters' : 'Your password'} /></label>}
+          {accountAuthMode === 'reset' && <label>Confirm new password<input type="password" value={accountAuthConfirm} onChange={event => setAccountAuthConfirm(event.target.value)} autoComplete="new-password" minLength={10} required placeholder="Enter the new password again" /></label>}
           {accountError && <div className="ai-lab-error" role="alert">{accountError}</div>}
           <div className="restore-project-actions">
-            <button type="button" onClick={() => { setAccountAuthOpen(false); setAccountError(''); }}>Cancel</button>
-            <button type="submit" disabled={accountAuthBusy}>{accountAuthBusy ? 'Please wait…' : accountAuthMode === 'register' ? 'Create account' : 'Sign in'}</button>
+            <button type="button" onClick={() => { setAccountAuthOpen(false); setAccountError(''); setAccountAuthMode('login'); }}>Cancel</button>
+            <button type="submit" disabled={accountAuthBusy}>{accountAuthBusy ? 'Please wait…' : accountAuthMode === 'register' ? 'Create account' : accountAuthMode === 'forgot' ? 'Send reset link' : accountAuthMode === 'reset' ? 'Update password' : 'Sign in'}</button>
           </div>
         </form>
-        <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode(mode => mode === 'login' ? 'register' : 'login'); setAccountError(''); }}>{accountAuthMode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</button>
+        {accountAuthMode === 'login' && <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode('forgot'); setAccountError(''); }}>Forgot password?</button>}
+        {accountAuthMode === 'login' || accountAuthMode === 'register' ? <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode(mode => mode === 'login' ? 'register' : 'login'); setAccountError(''); }}>{accountAuthMode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</button> : <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode('login'); setAccountError(''); }}>Back to sign in</button>}
       </section>
     </div>
   ) : null;
