@@ -458,6 +458,16 @@ function createEffectAudio(name: string) {
   };
 }
 
+function getFiniteMediaDuration(media: HTMLMediaElement): number {
+  const candidates = [media.duration];
+  for (const ranges of [media.seekable, media.buffered]) {
+    try {
+      for (let index = 0; index < ranges.length; index++) candidates.push(ranges.end(index));
+    } catch { /* Some browser media ranges can be unavailable during metadata loading. */ }
+  }
+  return candidates.reduce((maximum, value) => Number.isFinite(value) && value > maximum ? value : maximum, 0);
+}
+
 const fmt = (s: number) => {
   if (!Number.isFinite(s)) return '00:00';
   const m = Math.floor(Math.max(0, s) / 60);
@@ -2261,17 +2271,24 @@ export default function App() {
   };
 
   const updateDuration = (id: string, duration: number) => {
+    if (!Number.isFinite(duration) || duration <= 0) return;
     setClips(old =>
-      old.map(c =>
-        c.id === id
-          ? {
-              ...c,
-              duration,
-              end: c.end === 0 ? duration : Math.min(c.end, duration),
-            }
-          : c
-      )
+      old.map(c => {
+        if (c.id !== id) return c;
+        const endWasUntrimmed = c.end === 0 || Math.abs(c.end - c.duration) < 0.05;
+        return {
+          ...c,
+          duration,
+          end: endWasUntrimmed ? duration : Math.min(c.end, duration),
+        };
+      })
     );
+  };
+
+  const syncCurrentDuration = (media: HTMLVideoElement) => {
+    if (!current) return;
+    const duration = getFiniteMediaDuration(media);
+    if (duration > 0) updateDuration(current.id, duration);
   };
 
   const selectClip = (index: number) => {
@@ -3048,11 +3065,22 @@ export default function App() {
     }
   };
 
-  const total = clips.reduce((end, c) => Math.max(end, (c.timelineStart || 0) + Math.max(0, c.end - c.start)), 0);
-  const timelineExtent = Math.max(0, total, ...photoClips.map(photo => photo.timelineStart + photo.duration), ...captionClips.map(caption => caption.end), ...soundEffects.map(effect => effect.start + effect.duration), ...(titleEnabled ? [titleStart + titleDuration] : []));
+  const total = clips.reduce((end, clip) => {
+    const extent = (clip.timelineStart || 0) + Math.max(0, clip.end - clip.start);
+    return Number.isFinite(extent) ? Math.max(end, extent) : end;
+  }, 0);
+  const timelineCandidates = [
+    total,
+    ...photoClips.map(photo => photo.timelineStart + photo.duration),
+    ...captionClips.map(caption => caption.end),
+    ...soundEffects.map(effect => effect.start + effect.duration),
+    ...(titleEnabled ? [titleStart + titleDuration] : []),
+  ].filter(value => Number.isFinite(value) && value >= 0);
+  const timelineExtent = Math.max(0, ...timelineCandidates);
   const timelineContentWidth = Math.max(900, timelineExtent * TIMELINE_PIXELS_PER_SECOND * timelineScale);
   const rulerEnd = Math.ceil(timelineContentWidth / (TIMELINE_PIXELS_PER_SECOND * timelineScale));
-  const rulerStep = rulerEnd > 120 ? 10 : rulerEnd > 30 ? 5 : rulerEnd > 15 ? 2 : 1;
+  const rulerStep = rulerEnd > 120 ? Math.max(10, Math.ceil(rulerEnd / 1000 / 10) * 10) : rulerEnd > 30 ? 5 : rulerEnd > 15 ? 2 : 1;
+  const rulerTickCount = Number.isFinite(rulerEnd) ? Math.min(1001, Math.max(1, Math.floor(rulerEnd / rulerStep) + 1)) : 1;
   const exportDurationEstimate = Math.max(0, ...clips.map(clip => (clip.timelineStart || 0) + Math.max(0, clip.end - clip.start) / Math.max(0.25, speed)), ...photoClips.map(photo => photo.timelineStart + photo.duration), ...captionClips.map(caption => caption.end), ...soundEffects.map(effect => effect.start + effect.duration), ...(titleEnabled ? [titleStart + titleDuration] : []));
   const startTimelineDrag = (event: React.PointerEvent<HTMLElement>, clip: Clip, mode: 'move' | 'trim-start' | 'trim-end', index: number) => {
     event.stopPropagation();
@@ -4527,10 +4555,9 @@ export default function App() {
                 <video
                   ref={videoRef}
                   style={{ filter: visualFilter, position: 'relative', zIndex: (videoTrackIds.indexOf(current.trackId || 'video-1') + 1) * 10 + selected, opacity: currentVideoPose.opacity * clipTransitionOpacity(current, previewTimelineTime, clips), transform: 'translate(' + currentVideoPose.x + '%, ' + currentVideoPose.y + '%) rotate(' + currentVideoPose.rotation + 'deg) scale(' + currentVideoPose.scale + ')', transformOrigin: 'center center' }}
-                  onLoadedMetadata={e => {
-                    const d = e.currentTarget.duration;
-                    if (current) updateDuration(current.id, d);
-                  }}
+                  onLoadedMetadata={e => syncCurrentDuration(e.currentTarget)}
+                  onDurationChange={e => syncCurrentDuration(e.currentTarget)}
+                  onCanPlay={e => syncCurrentDuration(e.currentTarget)}
                   onTimeUpdate={onTimeUpdate}
                   onEnded={playNext}
                   playsInline
@@ -4690,7 +4717,7 @@ export default function App() {
             </div>
             <div className="tracks-scroll" style={{ '--timeline-grid-size': `${TIMELINE_PIXELS_PER_SECOND * timelineScale}px` } as React.CSSProperties}>
               <div className="ruler" style={{ width: `calc(var(--track-label-width, 145px) + ${timelineContentWidth}px)` }}>
-                {Array.from({ length: Math.floor(rulerEnd / rulerStep) + 1 }, (_, index) => index * rulerStep).map(second => (
+                {Array.from({ length: rulerTickCount }, (_, index) => index * rulerStep).map(second => (
                   <span key={second} style={{ left: `calc(var(--track-label-width, 145px) + ${second * TIMELINE_PIXELS_PER_SECOND * timelineScale}px)` }}>{fmt(second)}</span>
                 ))}
               </div>
