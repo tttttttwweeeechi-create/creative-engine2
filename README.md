@@ -8,6 +8,12 @@ The `independent-hosting-migration` branch is the active self-hosting workstream
 
 The old `backend/index.ts` is retained as a historical AppDeploy backend reference; it is not the entrypoint for the independent server. The independent server starts with `npm run start`, serves the Vite build from `dist/`, and applies `server/schema.sql` at startup.
 
+## Installable app and offline behavior
+
+The frontend now has a Progressive Web App manifest and a service worker. Once deployed over HTTPS and opened online at least once, supported browsers can offer an install option and cache the app shell for offline launch. On Android and desktop Chromium browsers, use the browser's Install app option; on iPhone/iPad, use Share → Add to Home Screen.
+
+Offline mode is intentionally limited: the editor shell and previously loaded static assets may open, but sign-in, cloud projects, shared team data, uploaded media, and all remote AI providers require an internet connection. API and media responses are deliberately excluded from the service-worker cache. This is an installable web app, not yet a signed APK, Play Store package, or native Windows installer.
+
 ## Local development
 
 1. Install dependencies: `npm install`.
