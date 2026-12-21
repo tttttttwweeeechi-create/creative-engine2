@@ -3418,8 +3418,8 @@ export default function App() {
             <div className="commercial-status">
               <span className="commercial-status-icon"><LockKeyhole size={19} /></span>
               <div>
-                <b>{billingStatus?.testKeysConfigured ? 'Paystack test checkout is ready for testing' : 'Payment backend connected · test secret key still needed'}</b>
-                <span>{billingStatus?.testKeysConfigured ? 'Checkout uses the server-side test secret only. No live charges can be made from this screen.' : 'The hosted checkout and payment verification run on the backend, so only a separate Paystack test secret key is needed. Live charging is deliberately disabled.'}</span>
+                <b>'Billing is disabled in this independent build'</b>
+                <span>'No checkout or payment verification is available here. No payments can be started or applied while the migration is in progress.'</span>
               </div>
               <button className="provider-refresh" onClick={() => {
                 setBillingMessage('');
