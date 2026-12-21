@@ -30,6 +30,7 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run api:check
+      - run: node --version
       - run: npm run build
       - run: '! grep -R "@appdeploy/client" src'
       - name: Start independent API
