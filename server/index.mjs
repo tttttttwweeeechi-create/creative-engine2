@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { InferenceClient } from '@huggingface/inference';
 
 const { Pool } = pg;
 const app = express();
@@ -235,18 +236,53 @@ app.delete('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('D
 
 
 async function runCompatibleAI(messages, maxTokens = 1800) {
-  if (!process.env.AI_API_KEY || !process.env.AI_BASE_URL || !process.env.AI_MODEL) throw new Error('AI planning is not configured yet.');
-  const response = await fetch(process.env.AI_BASE_URL.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + process.env.AI_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: process.env.AI_MODEL, messages, temperature: 0.25, max_tokens: maxTokens }),
-    signal: AbortSignal.timeout(60000),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error('AI provider returned HTTP ' + response.status + '.');
-  const answer = data.choices?.[0]?.message?.content;
-  if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI provider returned no answer.');
-  return answer.trim();
+  if (process.env.AI_API_KEY && process.env.AI_BASE_URL && process.env.AI_MODEL) {
+    const response = await fetch(process.env.AI_BASE_URL.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + process.env.AI_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: process.env.AI_MODEL, messages, temperature: 0.25, max_tokens: maxTokens }),
+      signal: AbortSignal.timeout(60000),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error('Configured compatible AI provider returned HTTP ' + response.status + '.');
+    const answer = data.choices?.[0]?.message?.content;
+    if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI provider returned no answer.');
+    return answer.trim();
+  }
+  if (process.env.GEMINI_API_KEY) {
+    const system = messages.find(m => m.role === 'system')?.content;
+    const contents = messages.filter(m => m.role !== 'system').map(message => {
+      const parts = [];
+      if (typeof message.content === 'string') parts.push({ text: message.content });
+      else if (Array.isArray(message.content)) {
+        for (const part of message.content) {
+          if (part.type === 'text' && typeof part.text === 'string') parts.push({ text: part.text });
+          if (part.type === 'image_url' && typeof part.image_url?.url === 'string') {
+            const match = part.image_url.url.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+            if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+          }
+        }
+      }
+      return { role: message.role === 'assistant' ? 'model' : 'user', parts };
+    }).filter(item => item.parts.length);
+    const model = process.env.GEMINI_TEXT_MODEL || 'gemini-3.1-flash';
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: system ? { parts: [{ text: system }] } : undefined,
+        contents,
+        generationConfig: { temperature: 0.25, maxOutputTokens: maxTokens },
+      }),
+      signal: AbortSignal.timeout(60000),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error('Gemini returned HTTP ' + response.status + '.');
+    const answer = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+    if (!answer) throw new Error('Gemini returned no text response.');
+    return answer;
+  }
+  throw new Error('Configure an OpenAI-compatible AI provider or a Gemini API key in the host secrets.');
 }
 
 app.post('/api/providers/learn',auth,async(req,res)=>{
