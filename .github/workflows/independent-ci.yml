@@ -3,7 +3,7 @@ on:
   push:
     branches: [independent-hosting-migration, ce2-pwa-offline-foundation]
   pull_request:
-    branches: [independent-hosting-migration]
+    branches: [independent-hosting-migration, ce2-pwa-offline-foundation]
 permissions:
   contents: read
 jobs:
