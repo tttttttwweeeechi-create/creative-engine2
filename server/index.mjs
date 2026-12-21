@@ -306,19 +306,25 @@ app.delete('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('D
 
 async function runCompatibleAI(messages, maxTokens = 1800) {
   if(process.env.LOCAL_AI_BASE_URL&&process.env.LOCAL_AI_MODEL){
-    const parsed=new URL(process.env.LOCAL_AI_BASE_URL);
-    if(parsed.protocol!=='http:'||!['localhost','127.0.0.1','::1'].includes(parsed.hostname))throw new Error('Local AI endpoint must use localhost.');
-    const localBase=parsed.toString();const response=await fetch((localBase.endsWith('/')?localBase.slice(0,-1):localBase)+'/chat/completions',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({model:process.env.LOCAL_AI_MODEL,messages,temperature:0.25,max_tokens:maxTokens}),
-      signal:AbortSignal.timeout(120000)
-    });
-    const data=await response.json();
-    if(!response.ok)throw new Error('Local Ollama returned HTTP '+response.status+'.');
-    const answer=data.choices?.[0]?.message?.content;
-    if(typeof answer!=='string'||!answer.trim())throw new Error('Local model returned no answer.');
-    return answer.trim();
+    try{
+      const parsed=new URL(process.env.LOCAL_AI_BASE_URL);
+      if(parsed.protocol!=='http:'||!['localhost','127.0.0.1','::1'].includes(parsed.hostname))throw new Error('Local AI endpoint must use localhost.');
+      const localBase=parsed.toString();const response=await fetch((localBase.endsWith('/')?localBase.slice(0,-1):localBase)+'/chat/completions',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({model:process.env.LOCAL_AI_MODEL,messages,temperature:0.25,max_tokens:maxTokens}),
+        signal:AbortSignal.timeout(120000)
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error('Local Ollama returned HTTP '+response.status+'.');
+      const answer=data.choices?.[0]?.message?.content;
+      if(typeof answer!=='string'||!answer.trim())throw new Error('Local model returned no answer.');
+      return answer.trim();
+    }catch(error){
+      const cloudFallbackAvailable=!!((process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL)||process.env.GEMINI_API_KEY||process.env.HF_TOKEN);
+      if(!cloudFallbackAvailable)throw new Error('Local Ollama is not available. Start Ollama on this server and make sure the configured model is installed.');
+      console.warn('Local Ollama unavailable; trying a configured cloud AI fallback.');
+    }
   }
   if (process.env.AI_API_KEY && process.env.AI_BASE_URL && process.env.AI_MODEL) {
     const response = await fetch(process.env.AI_BASE_URL.replace(/\/$/, '') + '/chat/completions', {
