@@ -50,7 +50,7 @@ app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1');
 app.post('/api/auth/register', async (req,res) => {
   const email=String(req.body?.email||'').trim().toLowerCase(), password=String(req.body?.password||''), displayName=String(req.body?.displayName||'').trim().slice(0,80);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length<10) return res.status(400).json({ok:false,error:'Enter a valid email and a password of at least 10 characters.'});
-  try { const hash=await bcrypt.hash(password,12); const r=await pool.query('INSERT INTO ce_users(id,email,password_hash,display_name) VALUES($1,$2,$3,$4) RETURNING id,email,display_name AS "displayName"',[randomUUID(),email,hash,displayName||email.split('@')[0]]); setSession(res,r.rows[0]); res.status(201).json({ok:true,user:safeUser(r.rows[0])}); }
+  try { const hash=await bcrypt.hash(password,12); const r=await pool.query('INSERT INTO ce_users(id,email,password_hash,display_name) VALUES($1,$2,$3,$4) RETURNING id,email,display_name AS "displayName"',[randomUUID(),email,hash,displayName||email.split('@')[0]]); await pool.query("INSERT INTO ce_team_members(user_id,role) SELECT $1,'owner' WHERE NOT EXISTS (SELECT 1 FROM ce_team_members)",[r.rows[0].id]); setSession(res,r.rows[0]); res.status(201).json({ok:true,user:safeUser(r.rows[0])}); }
   catch(e) { if(e.code==='23505') return res.status(409).json({ok:false,error:'An account with this email already exists.'}); console.error(e); res.status(500).json({ok:false,error:'Could not create account.'}); }
 });
 app.post('/api/auth/login', async (req,res) => {
@@ -74,6 +74,59 @@ app.get('/api/providers/health',auth,async(_req,res)=>{
   const [runway,elevenlabs]=await Promise.all([check('RUNWAY_API_KEY','https://api.dev.runwayml.com/v1/organization',{Authorization:'Bearer '+(process.env.RUNWAY_API_KEY||''),'X-Runway-Version':'2024-11-06'}),check('ELEVENLABS_API_KEY','https://api.elevenlabs.io/v1/user/subscription',{'xi-api-key':process.env.ELEVENLABS_API_KEY||''})]); res.json({ok:true,readOnly:true,providers:{runway,elevenlabs}});
 });
 
+
+
+async function teamRole(userId) {
+  const r=await pool.query('SELECT role,invited_by FROM ce_team_members WHERE user_id=$1',[userId]);
+  return r.rowCount?r.rows[0]:null;
+}
+app.get('/api/team',auth,async(req,res)=>{
+  await pool.query("INSERT INTO ce_team_members(user_id,role) SELECT $1,'owner' WHERE NOT EXISTS (SELECT 1 FROM ce_team_members) ON CONFLICT(user_id) DO NOTHING",[req.user.id]);
+  const role=await teamRole(req.user.id);
+  if(!role)return res.json({ok:true,role:null,members:[],projects:[]});
+  const [members,projects]=await Promise.all([
+    pool.query('SELECT u.id AS "userId",u.display_name AS name,u.email,m.role,ARRAY[]::text[] AS scopes FROM ce_team_members m JOIN ce_users u ON u.id=m.user_id ORDER BY m.joined_at',[ ]),
+    pool.query('SELECT id,name,description,status,created_at AS "createdAt",updated_at AS "updatedAt" FROM ce_team_projects ORDER BY updated_at DESC')
+  ]);
+  res.json({ok:true,role:{role:role.role,scopes:role.role==='owner'||role.role==='admin'?['invite','projects:write']:['projects:write'],source:role.invited_by?'invite':'owner'},members:members.rows,projects:projects.rows});
+});
+app.post('/api/team/invites',auth,async(req,res)=>{
+  const role=await teamRole(req.user.id);if(!role||!['owner','admin'].includes(role.role))return res.status(403).json({ok:false,error:'Only workspace owners and admins can invite teammates.'});
+  const email=String(req.body?.email||'').trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({ok:false,error:'Enter a valid email address.'});
+  const existing=await pool.query('SELECT user_id FROM ce_team_members m JOIN ce_users u ON u.id=m.user_id WHERE u.email=$1',[email]);if(existing.rowCount)return res.status(409).json({ok:false,error:'This person is already a team member.'});
+  const code=randomUUID().replace(/-/g,'');const id=randomUUID();
+  await pool.query('INSERT INTO ce_team_invites(id,email,invite_code,invited_by,expires_at) VALUES($1,$2,$3,$4,NOW()+INTERVAL \'7 days\')',[id,email,code,req.user.id]);
+  const base=(process.env.APP_PUBLIC_URL||req.get('origin')||'').replace(/\/$/,'');
+  res.status(201).json({ok:true,emailed:false,joinUrl:(base?base+'/':'/')+'?invite='+code});
+});
+app.post('/api/team/join',auth,async(req,res)=>{
+  const code=String(req.body?.code||'').trim();if(!/^[A-Fa-f0-9]{32}$/.test(code))return res.status(400).json({ok:false,error:'This invitation code is invalid.'});
+  const invite=await pool.query('SELECT id,email,invited_by FROM ce_team_invites WHERE invite_code=$1 AND accepted_at IS NULL AND expires_at>NOW()',[code]);
+  if(!invite.rowCount)return res.status(404).json({ok:false,error:'This invitation has expired or was already used.'});
+  if(invite.rows[0].email!==req.user.email.toLowerCase())return res.status(403).json({ok:false,error:'Sign in with the email address that received this invitation.'});
+  await pool.query('INSERT INTO ce_team_members(user_id,role,invited_by) VALUES($1,$2,$3) ON CONFLICT(user_id) DO NOTHING',[req.user.id,'member',invite.rows[0].invited_by]);
+  await pool.query('UPDATE ce_team_invites SET accepted_at=NOW() WHERE id=$1',[invite.rows[0].id]);
+  res.json({ok:true,joined:true});
+});
+app.post('/api/team/projects',auth,async(req,res)=>{
+  const role=await teamRole(req.user.id);if(!role)return res.status(403).json({ok:false,error:'Team access is required.'});
+  const name=String(req.body?.name||'').trim().slice(0,120);if(!name)return res.status(400).json({ok:false,error:'A project name is required.'});
+  const description=String(req.body?.description||'').trim().slice(0,500),id=randomUUID();
+  const r=await pool.query('INSERT INTO ce_team_projects(id,name,description,created_by,updated_by) VALUES($1,$2,$3,$4,$4) RETURNING id,name,description,status,created_at AS "createdAt",updated_at AS "updatedAt"',[id,name,description,req.user.id]);
+  res.status(201).json({ok:true,project:r.rows[0]});
+});
+app.put('/api/team/projects/:id',auth,async(req,res)=>{
+  const role=await teamRole(req.user.id);if(!role)return res.status(403).json({ok:false,error:'Team access is required.'});
+  const status=String(req.body?.status||'');if(!['Planning','In progress','Review','Complete'].includes(status))return res.status(400).json({ok:false,error:'Choose a valid project status.'});
+  const expected=String(req.body?.expectedUpdatedAt||'');
+  const r=await pool.query('UPDATE ce_team_projects SET status=$1,updated_by=$2,updated_at=NOW() WHERE id=$3 AND updated_at=$4::timestamptz RETURNING id,name,description,status,created_at AS "createdAt",updated_at AS "updatedAt"',[status,req.user.id,req.params.id,expected]);
+  if(!r.rowCount){const exists=await pool.query('SELECT id FROM ce_team_projects WHERE id=$1',[req.params.id]);return res.status(exists.rowCount?409:404).json({ok:false,error:exists.rowCount?'Another teammate updated this project. Reload it before trying again.':'Shared project not found.'});}
+  res.json({ok:true,project:r.rows[0]});
+});
+app.delete('/api/team/projects/:id',auth,async(req,res)=>{
+  const role=await teamRole(req.user.id);if(!role||!['owner','admin'].includes(role.role))return res.status(403).json({ok:false,error:'Only workspace owners and admins can delete shared projects.'});
+  const r=await pool.query('DELETE FROM ce_team_projects WHERE id=$1 RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Shared project not found.'});res.json({ok:true});
+});
 
 app.get('/api/exports/usage',auth,async(req,res)=>{
   const r=await pool.query('SELECT count FROM ce_export_usage WHERE owner_id=$1',[req.user.id]);
