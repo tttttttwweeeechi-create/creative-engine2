@@ -24,6 +24,13 @@ const ownerCookie = first.response.headers.get('set-cookie')?.split(';')[0];
 assert(first.data.user?.email === firstEmail && ownerCookie, 'First account registration/session failed.');
 const me = await call('/api/auth/me', { cookie: ownerCookie });
 assert(me.data.user?.id === first.data.user.id, 'Session restoration failed.');
+assert(first.data.user?.emailVerified === false, 'New account email verification state was not returned.');
+const resetExisting = await call('/api/auth/password-reset/request', { method:'POST', body:{email:firstEmail} });
+const resetMissing = await call('/api/auth/password-reset/request', { method:'POST', body:{email:'no-account-'+suffix+'@example.test'} });
+assert(resetExisting.data.message === resetMissing.data.message, 'Password reset must not reveal whether an account exists.');
+const invalidReset = await fetch(base+'/api/auth/password-reset/confirm', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:'not-a-real-token',password:'NewCreativePassword!2026'})});
+assert(invalidReset.status===400, 'An invalid password-reset token must be rejected.');
+
 
 const created = await call('/api/projects', { method: 'POST', cookie: ownerCookie, body: { name: 'Smoke project', projectData: JSON.stringify({ version: 1, title: 'Initial' }) } });
 assert(created.data.ok && created.data.id && created.data.updatedAt, 'Cloud project creation failed.');
