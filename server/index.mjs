@@ -46,6 +46,7 @@ async function auth(req, res, next) {
 }
 const safeUser = u => ({ id:u.id, email:u.email, displayName:u.displayName });
 
+app.get('/api/jobs',auth,async(req,res)=>{const r=await pool.query('SELECT id,kind,status,input_data AS input,output_data AS output,created_at AS "createdAt" FROM ce_jobs WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.id]);res.json({ok:true,items:r.rows});});
 app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1'); res.json({ok:true,name:'Creative Engine API',version:'1.0.0',database:'connected'}); } catch { res.status(503).json({ok:false,database:'unavailable'}); } });
 app.post('/api/auth/register', async (req,res) => {
   const email=String(req.body?.email||'').trim().toLowerCase(), password=String(req.body?.password||''), displayName=String(req.body?.displayName||'').trim().slice(0,80);
