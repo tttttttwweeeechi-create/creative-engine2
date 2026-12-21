@@ -67,9 +67,9 @@ app.get('/api/providers/status',auth,(_req,res)=>{
   const groups=[
     {category:'Video generation',providers:[{id:'runway',name:'Runway',configured:!!process.env.RUNWAY_API_KEY,adapterReady:true}]},
     {category:'Voice, music and sound',providers:[{id:'elevenlabs',name:'ElevenLabs',configured:!!process.env.ELEVENLABS_API_KEY,adapterReady:true}]},
-    {category:'Image generation',providers:[{id:'image-api',name:'Configured image provider',configured:!!((process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY)),adapterReady:true}]},
-    {category:'AI planning',providers:[{id:'ai-compatible',name:process.env.AI_PROVIDER_NAME||'Configured AI provider',configured:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL),adapterReady:true}]}
-  ]; res.json({ok:true,groups,providers:{runway:!!process.env.RUNWAY_API_KEY,elevenlabs:!!process.env.ELEVENLABS_API_KEY,intelligence:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL),image:!!(process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY)}});
+    {category:'Image generation',providers:[{id:'gemini-image',name:'Google Gemini',configured:!!process.env.GEMINI_API_KEY,adapterReady:true},{id:'huggingface-image',name:'Hugging Face Inference',configured:!!process.env.HF_TOKEN,adapterReady:true},{id:'image-api',name:'OpenAI-compatible image API',configured:!!(process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY),adapterReady:true}]},
+    {category:'AI planning',providers:[{id:'ai-compatible',name:process.env.AI_PROVIDER_NAME||'Configured compatible AI provider',configured:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL),adapterReady:true},{id:'gemini',name:'Google Gemini',configured:!!process.env.GEMINI_API_KEY,adapterReady:true}]}
+  ]; res.json({ok:true,groups,providers:{runway:!!process.env.RUNWAY_API_KEY,elevenlabs:!!process.env.ELEVENLABS_API_KEY,intelligence:!!((process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL)||process.env.GEMINI_API_KEY),gemini:!!process.env.GEMINI_API_KEY,huggingface:!!process.env.HF_TOKEN,image:!!(process.env.GEMINI_API_KEY||process.env.HF_TOKEN||process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY)}});
 });
 app.get('/api/providers/health',auth,async(_req,res)=>{
   const check=async(name,url,headers)=>{if(!process.env[name])return{status:'missing',message:'Key not configured'};try{const r=await fetch(url,{headers,signal:AbortSignal.timeout(10000)});return r.ok?{status:'connected',message:'Read-only check passed'}:{status:r.status===401?'rejected':r.status===429?'rate_limited':'unavailable',message:'Provider returned HTTP '+r.status};}catch{return{status:'unavailable',message:'Provider could not be reached'};}};
@@ -375,14 +375,15 @@ app.post('/api/intelligence/editor-command',auth,async(req,res)=>{
   } catch(e){res.status(502).json({ok:false,error:e.message||'The AI editor could not respond.'});}
 });
 
+
 app.post('/api/intelligence/plan',auth,async(req,res)=>{
   const prompt=String(req.body?.prompt||'').trim().slice(0,12000);if(!prompt)return res.status(400).json({ok:false,error:'A prompt is required.'});
-  if(!process.env.AI_API_KEY||!process.env.AI_BASE_URL||!process.env.AI_MODEL)return res.status(503).json({ok:false,error:'AI planning is not configured yet.'});
-  try { const r=await fetch(process.env.AI_BASE_URL.replace(/\/$/,'')+'/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+process.env.AI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.AI_MODEL,messages:[{role:'system',content:'You are Creative Engine 2, a practical creative-production assistant. Never claim an asset was generated unless a provider created it.'},{role:'user',content:'Create a practical production plan with understanding, steps, assets_needed, risks and next_action. Request: '+prompt}],temperature:0.35}),signal:AbortSignal.timeout(45000)});const data=await r.json();if(!r.ok)return res.status(502).json({ok:false,error:'AI provider returned HTTP '+r.status+'.'});const answer=data.choices?.[0]?.message?.content;if(!answer)return res.status(502).json({ok:false,error:'AI provider returned no answer.'});const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'intelligence_plan','completed',{prompt},{answer}]);res.json({ok:true,jobId,answer}); }
-  catch(e){console.error(e);res.status(502).json({ok:false,error:'AI planning service is unavailable.'});}
+  try{
+    const answer=await runCompatibleAI([{role:'system',content:'You are Creative Engine 2, a practical creative-production assistant. Return clear sections: understanding, steps, assets_needed, risks and next_action. Be accurate and honest about tools that are not connected. Never claim a video or 3D render was created unless a connected engine actually created it.'},{role:'user',content:prompt}],1800);
+    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'intelligence_plan','completed',{prompt},{answer}]);
+    res.json({ok:true,jobId,answer});
+  }catch(e){console.error('Intelligence plan failed',e);res.status(502).json({ok:false,error:e.message||'The AI planning service is unavailable.'});}
 });
-
-
 function formatSrtTime(seconds) {
   const safe=Math.max(0,seconds),hours=Math.floor(safe/3600),minutes=Math.floor((safe%3600)/60),whole=Math.floor(safe%60),ms=Math.floor((safe-Math.floor(safe))*1000);
   return String(hours).padStart(2,'0')+':'+String(minutes).padStart(2,'0')+':'+String(whole).padStart(2,'0')+','+String(ms).padStart(3,'0');
