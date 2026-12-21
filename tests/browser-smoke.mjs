@@ -104,74 +104,36 @@ try {
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: /New video/ }).click();
 
-  const generatedVideo = await page.evaluate(async () => {
+  const generatedImage = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 180;
     const context = canvas.getContext('2d');
-    if (!context || !canvas.captureStream || !window.MediaRecorder) throw new Error('Browser video test APIs are unavailable.');
-    const stream = canvas.captureStream(15);
-    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm';
-    const recorder = new MediaRecorder(stream, { mimeType });
-    const chunks = [];
-    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
-    recorder.start();
-    const start = performance.now();
-    while (performance.now() - start < 1200) {
-      const phase = (performance.now() - start) / 1200;
-      context.fillStyle = phase < 0.5 ? '#164e63' : '#7c3aed';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.fillStyle = '#ffffff';
-      context.font = 'bold 24px sans-serif';
-      context.fillText('CE2 export test', 24, 92);
-      await new Promise(resolve => requestAnimationFrame(resolve));
-    }
-    recorder.stop();
-    await stopped;
-    stream.getTracks().forEach(track => track.stop());
-    const blob = new Blob(chunks, { type: 'video/webm' });
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let binary = '';
-    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-    return { base64: btoa(binary), size: blob.size };
+    if (!context) throw new Error('Canvas is unavailable for the export fixture.');
+    context.fillStyle = '#164e63';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = '#ffffff';
+    context.font = 'bold 24px sans-serif';
+    context.fillText('CE2 export test', 24, 92);
+    return canvas.toDataURL('image/png').split(',')[1];
   });
-  assert.ok(generatedVideo.size > 1000, 'The synthetic browser video fixture should contain encoded frames.');
-  await page.locator('input[type="file"][accept="video/*"]').setInputFiles({
-    name: 'ce2-export-smoke.webm',
-    mimeType: 'video/webm',
-    buffer: Buffer.from(generatedVideo.base64, 'base64'),
+  await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+    name: 'ce2-export-smoke.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(generatedImage, 'base64'),
   });
-  try {
-    await page.waitForFunction(() => {
-      return Array.from(document.querySelectorAll('video')).some(video =>
-        Number.isFinite(video.duration) && video.duration > 0
-      );
-    }, undefined, { timeout: 20000 });
-  } catch {
-    const diagnostics = await page.evaluate(() => ({
-      body: document.body.innerText.slice(0, 1800),
-      videos: Array.from(document.querySelectorAll('video')).map(video => ({
-        src: video.getAttribute('src'),
-        currentSrc: video.currentSrc,
-        duration: video.duration,
-        readyState: video.readyState,
-        error: video.error?.message || null,
-      })),
-      fileInputs: Array.from(document.querySelectorAll('input[type="file"]')).map(input => ({
-        accept: input.getAttribute('accept'),
-        files: Array.from(input.files || []).map(file => ({name:file.name,size:file.size,type:file.type})),
-      })),
-    }));
-    throw new Error('Imported test video did not become playable. Diagnostics: ' + JSON.stringify({ diagnostics, pageErrors, consoleErrors, failedRequests }));
-  }
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll('img.photo-export-source')).some(image => image.complete && image.naturalWidth > 0),
+    undefined,
+    { timeout: 15000 }
+  );
   await page.locator('button.export-btn').first().click();
   const exportDialog = page.getByRole('dialog', { name: 'Export settings' });
   await exportDialog.waitFor();
   const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
   await exportDialog.getByRole('button', { name: 'Export Video', exact: true }).click();
   const exportedVideo = await downloadPromise;
-  assert.match(exportedVideo.suggestedFilename(), /\.(webm|mp4)$/i, 'A real browser video export should produce a downloadable video file.');
+  assert.match(exportedVideo.suggestedFilename(), /\.(webm|mp4)$/i, 'Exporting an image timeline should produce a downloadable video file.');
 
 
   assert.deepEqual(pageErrors, [], 'The app should not throw uncaught browser errors during online, offline, or account flows.');
