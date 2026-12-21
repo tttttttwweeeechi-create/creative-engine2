@@ -86,7 +86,7 @@ async function setup(t) {
     if (originalFrom === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = originalFrom;
   });
   const post = async (path, body = {}) => {
-    const response = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const response = await fetch(base + '/api/auth' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return { response, data: await response.json() };
   };
   return { pool, sent, post };
