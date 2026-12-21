@@ -102,7 +102,7 @@ try {
   await page.getByRole('alert').filter({ hasText: 'Google sign-in has not been configured by the server administrator yet.' }).waitFor({ timeout: 15000 });
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'New video', exact: true }).click();
+  await page.getByRole('button', { name: /New video/ }).click();
 
   const generatedVideo = await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
@@ -145,7 +145,7 @@ try {
   await page.waitForFunction(() => {
     const video = document.querySelector('video');
     return Boolean(video && Number.isFinite(video.duration) && video.duration > 0);
-  }, { timeout: 20000 });
+  }, undefined, { timeout: 20000 });
   await page.locator('button.export-btn').first().click();
   const exportDialog = page.getByRole('dialog', { name: 'Export settings' });
   await exportDialog.waitFor();
