@@ -24,6 +24,16 @@ Offline mode is intentionally limited: the editor shell and previously loaded st
 
 For production, run `npm run build` then `npm run start`. The server serves the frontend and API from one origin. Set `MEDIA_DIR` and `PRIVATE_MEDIA_DIR` to separate persistent storage locations on the host and `APP_PUBLIC_URL` to the public app URL for shareable team invitations.
 
+## Self-host with Docker Compose
+
+1. Install Docker Desktop (Windows/macOS) or Docker Engine + Compose (Linux).
+2. Copy `.env.example` to `.env`, then set a unique `POSTGRES_PASSWORD` and a different random `JWT_SECRET` (at least 32 characters). Keep the file private.
+3. Run `docker compose up --build -d`.
+4. Open `http://localhost:3000`. The database and uploaded media persist in Docker volumes.
+5. Stop with `docker compose down`. To remove stored database/media too, Docker volume deletion is destructive; do not run it unless you intend to erase all app data.
+
+This is a local self-hosting path, not a public internet deployment. For public access, configure HTTPS, a reverse proxy/domain, backups, and persistent storage first. The container does not automatically install Ollama or any AI model. Local Ollama must be reachable from the app container on a Docker network; a host-only `127.0.0.1` address points inside the container, not to the computer running Docker.
+
 ## Provider configuration
 
 - AI planning and visual Auto Edit: optionally run a local Ollama server on the same host and set `LOCAL_AI_BASE_URL=http://127.0.0.1:11434/v1` plus `LOCAL_AI_MODEL=llama3.2` (or another model installed in Ollama). No cloud API key is needed for this local text model. The local endpoint is deliberately restricted to localhost. Alternatively use the OpenAI-compatible DeepSeek/Xkiro endpoint (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`), Google Gemini (`GEMINI_API_KEY`, `GEMINI_TEXT_MODEL`), or Hugging Face Inference Providers (`HF_TOKEN`, `HF_CHAT_MODEL`, `HF_VISION_MODEL`). Vision-based Auto Edit requires a local vision model or compatible cloud vision provider.
