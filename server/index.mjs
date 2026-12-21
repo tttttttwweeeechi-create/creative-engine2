@@ -407,22 +407,42 @@ app.post('/api/providers/elevenlabs/transcribe',auth,async(req,res)=>{
 });
 
 
+
 app.post('/api/vision/generate',auth,async(req,res)=>{
-  const key=process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY;
-  const base=(process.env.IMAGE_API_BASE_URL||'https://api.openai.com/v1').replace(/\/$/,'');
-  if(!key)return res.status(503).json({ok:false,error:'Image generation is not configured. Add an image-provider API key in the hosting secrets.'});
   const prompt=String(req.body?.prompt||'').trim().slice(0,3000);if(!prompt)return res.status(400).json({ok:false,error:'An image prompt is required.'});
   try{
-    const r=await fetch(base+'/images/generations',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.IMAGE_MODEL||'gpt-image-1',prompt,size:'1024x1024',n:1}),signal:AbortSignal.timeout(120000)});
-    const data=await r.json();if(!r.ok)return res.status(502).json({ok:false,error:'Image provider returned HTTP '+r.status+'.'});
-    const item=data.data?.[0];let bytes;
-    if(item?.b64_json)bytes=Buffer.from(item.b64_json,'base64');
-    else if(item?.url){const media=await fetch(item.url,{signal:AbortSignal.timeout(45000)});if(!media.ok)throw new Error('Generated image could not be downloaded.');bytes=Buffer.from(await media.arrayBuffer());}
-    else return res.status(502).json({ok:false,error:'Image provider returned no image asset.'});
-    if(!bytes.length||bytes.length>25000000)return res.status(413).json({ok:false,error:'Generated image exceeds the 25 MB limit.'});
-    await mkdir(mediaDir,{recursive:true});const filename='image-'+randomUUID()+'.png';await writeFile(path.join(mediaDir,filename),bytes,{flag:'wx'});
-    res.json({ok:true,imageUrl:'/media/'+filename,mimeType:'image/png',jobId:randomUUID()});
-  }catch(e){console.error(e);res.status(502).json({ok:false,error:e.message||'Image generation failed.'});}
+    let bytes,mimeType='image/png',provider='unknown';
+    if(process.env.GEMINI_API_KEY){
+      const model=process.env.GEMINI_IMAGE_MODEL||'gemini-3.1-flash-image';
+      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+        method:'POST',headers:{'x-goog-api-key':process.env.GEMINI_API_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'1:1'}}}),
+        signal:AbortSignal.timeout(120000)
+      });
+      const data=await r.json();if(!r.ok)return res.status(502).json({ok:false,error:'Gemini image generation returned HTTP '+r.status+'.'});
+      const part=(data.candidates?.[0]?.content?.parts||[]).find(p=>p.inlineData?.data);
+      if(!part)return res.status(502).json({ok:false,error:'Gemini returned no generated image. Try a simpler prompt or another image model.'});
+      bytes=Buffer.from(part.inlineData.data,'base64');mimeType=part.inlineData.mimeType||'image/png';provider='Google Gemini';
+    }else if(process.env.HF_TOKEN){
+      const client=new InferenceClient(process.env.HF_TOKEN);
+      const blob=await client.textToImage({provider:'auto',model:process.env.HF_IMAGE_MODEL||'black-forest-labs/FLUX.1-dev',inputs:prompt});
+      bytes=Buffer.from(await blob.arrayBuffer());mimeType=blob.type||'image/png';provider='Hugging Face Inference Providers';
+    }else if(process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY){
+      const key=process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY,base=(process.env.IMAGE_API_BASE_URL||'https://api.openai.com/v1').replace(/\/$/,'');
+      const r=await fetch(base+'/images/generations',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.IMAGE_MODEL||'gpt-image-1',prompt,size:'1024x1024',n:1}),signal:AbortSignal.timeout(120000)});
+      const data=await r.json();if(!r.ok)return res.status(502).json({ok:false,error:'Image provider returned HTTP '+r.status+'.'});
+      const item=data.data?.[0];
+      if(item?.b64_json)bytes=Buffer.from(item.b64_json,'base64');
+      else if(item?.url){const media=await fetch(item.url,{signal:AbortSignal.timeout(45000)});if(!media.ok)throw new Error('Generated image could not be downloaded.');bytes=Buffer.from(await media.arrayBuffer());}
+      else return res.status(502).json({ok:false,error:'Image provider returned no image asset.'});
+      provider='OpenAI-compatible image API';
+    }else return res.status(503).json({ok:false,error:'Configure Gemini, Hugging Face Inference Providers, or an OpenAI-compatible image API in the host secrets.'});
+    if(!bytes?.length||bytes.length>25000000)return res.status(413).json({ok:false,error:'Generated image exceeds the 25 MB limit.'});
+    const extension=mimeType.includes('jpeg')||mimeType.includes('jpg')?'jpg':mimeType.includes('webp')?'webp':'png';
+    await mkdir(mediaDir,{recursive:true});const filename='image-'+randomUUID()+'.'+extension;await writeFile(path.join(mediaDir,filename),bytes,{flag:'wx'});
+    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'image_generation','completed',{prompt},{provider,imageUrl:'/media/'+filename,mimeType}]);
+    res.json({ok:true,imageUrl:'/media/'+filename,mimeType,jobId,provider});
+  }catch(e){console.error('Image generation failed',e);res.status(502).json({ok:false,error:e.message||'Image generation failed.'});}
 });
 
 app.get('/api/providers/elevenlabs/voices',auth,async(_req,res)=>{if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});const r=await fetch('https://api.elevenlabs.io/v1/voices',{headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY},signal:AbortSignal.timeout(20000)});const data=await r.json();res.status(r.status).json(r.ok?{ok:true,voices:data.voices||[]}: {ok:false,error:'ElevenLabs could not return voices.'});});
