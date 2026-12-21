@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Creative Engine 2",
+  "short_name": "Creative Engine",
+  "description": "An independent creative studio and browser-based video editor.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090712",
+  "theme_color": "#090712",
+  "icons": [
+    {
+      "src": "./icons/ce2-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
