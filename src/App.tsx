@@ -4553,7 +4553,6 @@ export default function App() {
                     }}
                   />;
                 })}
-                {photoClips.map(photo => <img key={photo.id} ref={element => { if (element) photoSourceRefs.current.set(photo.id, element); else photoSourceRefs.current.delete(photo.id); }} className="photo-export-source" src={photo.url} alt="" />)}
                 {photoClips.filter(photo => previewTimelineTime >= photo.timelineStart && previewTimelineTime < photo.timelineStart + photo.duration).map(photo => { const pose = photoPoseAt(photo, previewTimelineTime); return <img key={photo.id} className="photo-overlay-preview" src={photo.url} alt={photo.name} style={{ left: 'calc(50% + ' + pose.x + '%)', top: 'calc(50% + ' + pose.y + '%)', opacity: pose.opacity, transform: 'translate(-50%, -50%) rotate(' + pose.rotation + 'deg) scale(' + pose.scale + ')' }} />; })}
                 {captionClips.filter(caption => previewTimelineTime >= caption.start && previewTimelineTime < caption.end).length > 0 && <div className="timeline-caption-preview" style={{ position: 'absolute', left: '8%', right: '8%', bottom: '8%', zIndex: 9999, padding: '10px 14px', borderRadius: 8, background: 'rgba(0,0,0,.72)', color: '#fff', textAlign: 'center', fontSize: 'clamp(12px, 2.4vw, 22px)', fontWeight: 700, lineHeight: 1.3, pointerEvents: 'none', whiteSpace: 'pre-wrap' }}>{captionClips.filter(caption => previewTimelineTime >= caption.start && previewTimelineTime < caption.end).map(caption => caption.text).join(' ')}</div>}
                 <div
@@ -4595,6 +4594,7 @@ export default function App() {
                 </em>
               </button>
             )}
+            {photoClips.map(photo => <img key={photo.id} ref={element => { if (element) photoSourceRefs.current.set(photo.id, element); else photoSourceRefs.current.delete(photo.id); }} className="photo-export-source" src={photo.url} alt="" />)}
           </div>
           <div className="transport">
             <div className="time-readout">
