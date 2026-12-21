@@ -500,6 +500,10 @@ export default function App() {
   const [accountAuthPassword, setAccountAuthPassword] = useState('');
   const [accountAuthName, setAccountAuthName] = useState('');
   const [accountAuthBusy, setAccountAuthBusy] = useState(false);
+  const [cloudAssetItems, setCloudAssetItems] = useState<Array<{id:string;name:string;mimeType:string;sizeBytes:number;fileUrl:string;createdAt:string}>>([]);
+  const [cloudAssetsLoading, setCloudAssetsLoading] = useState(false);
+  const [cloudAssetsBusy, setCloudAssetsBusy] = useState(false);
+  const [cloudAssetsError, setCloudAssetsError] = useState('');
   const [cloudProjects, setCloudProjects] = useState<Array<{ id: string; name: string; updatedAt: string; sizeBytes: number }>>([]);
   const [cloudProjectsLoading, setCloudProjectsLoading] = useState(false);
   const [cloudProjectBusy, setCloudProjectBusy] = useState(false);
@@ -857,6 +861,78 @@ export default function App() {
     }
   };
 
+  const refreshCloudAssets = async () => {
+    if (!accountUser) return;
+    setCloudAssetsLoading(true);
+    setCloudAssetsError('');
+    try {
+      const response = await api.get('/api/assets');
+      const data = response.data as { items?: Array<{id:string;name:string;mimeType:string;sizeBytes:number;createdAt:string}> };
+      setCloudAssetItems((data.items || []).map(item => ({...item,fileUrl:'/api/assets/'+item.id+'/file'})));
+    } catch (err) {
+      setCloudAssetsError(err instanceof Error ? err.message : 'Could not load your cloud media.');
+    } finally {
+      setCloudAssetsLoading(false);
+    }
+  };
+
+  const uploadCloudAssets = async (files: FileList | File[] | null) => {
+    if (!files?.length) return;
+    if (!accountUser) { setAccountAuthMode('login'); setAccountAuthOpen(true); return; }
+    setCloudAssetsBusy(true);
+    setCloudAssetsError('');
+    try {
+      for (const file of Array.from(files)) {
+        if (file.size > 8 * 1024 * 1024) throw new Error(file.name + ' is larger than the 8 MB cloud-library limit.');
+        const dataUrl = await new Promise<string>((resolve,reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read '+file.name+'.'));
+          reader.readAsDataURL(file);
+        });
+        const dataBase64 = dataUrl.split(',')[1] || '';
+        await api.post('/api/assets',{name:file.name,mimeType:file.type,dataBase64});
+      }
+      await refreshCloudAssets();
+      notify('Media saved to your private cloud library.');
+    } catch (err) {
+      setCloudAssetsError(err instanceof Error ? err.message : 'Cloud media upload failed.');
+    } finally {
+      setCloudAssetsBusy(false);
+      if (cloudAssetInputRef.current) cloudAssetInputRef.current.value = '';
+    }
+  };
+
+  const addCloudAssetToProject = async (asset: {id:string;name:string;mimeType:string;fileUrl:string}) => {
+    try {
+      const response = await fetch(asset.fileUrl,{credentials:'include'});
+      if (!response.ok) throw new Error('Could not download this private media asset.');
+      const file = new File([await response.blob()],asset.name,{type:asset.mimeType,lastModified:Date.now()});
+      if (asset.mimeType.startsWith('video/')) { setHomeScreen(false); addFiles([file]); }
+      else if (asset.mimeType.startsWith('image/')) { setHomeScreen(false); addPhotoOverlay([file]); }
+      else if (asset.mimeType.startsWith('audio/')) { setHomeScreen(false); addMusic(file); setTab('audio'); }
+      else throw new Error('This media type cannot be added to the editor.');
+      notify(asset.name+' added to the project.');
+    } catch (err) {
+      setCloudAssetsError(err instanceof Error ? err.message : 'Could not add this asset.');
+    }
+  };
+
+  const deleteCloudAsset = async (id:string) => {
+    try {
+      await api.delete('/api/assets/'+encodeURIComponent(id));
+      setCloudAssetItems(items=>items.filter(item=>item.id!==id));
+      notify('Cloud media deleted.');
+    } catch (err) {
+      setCloudAssetsError(err instanceof Error ? err.message : 'Could not delete this media.');
+    }
+  };
+
+  useEffect(() => {
+    if (!accountUser || homeScreen || tab !== 'media') return;
+    void refreshCloudAssets();
+  }, [accountUser?.userId, homeScreen, tab]);
+
   useEffect(() => {
     if (!accountUser || !homeScreen || homeTab !== 'projects') return;
     void refreshCloudProjects();
@@ -1065,6 +1141,7 @@ export default function App() {
   const overlayVideoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cloudAssetInputRef = useRef<HTMLInputElement>(null);
   const photoFileRef = useRef<HTMLInputElement>(null);
   const photoSourceRefs = useRef<Map<string, HTMLImageElement>>(new Map());
   const photoTimelineDragRef = useRef<{ id: string; pointerId: number; originX: number; originStart: number; moved: boolean } | null>(null);
@@ -3922,6 +3999,22 @@ export default function App() {
                   Your imported videos will appear here.
                 </div>
               )}
+              <div className="asset-subhead">PRIVATE CLOUD LIBRARY <span>{cloudAssetItems.length} saved</span></div>
+              {!accountUser ? <div className="empty-assets"><button className="export-btn" onClick={() => { setAccountAuthMode('login'); setAccountAuthOpen(true); }}>Sign in to use cloud media</button><small>Keep uploaded assets in your private account and reuse them across projects.</small></div> : <>
+                <button className="import-box" disabled={cloudAssetsBusy} onClick={() => cloudAssetInputRef.current?.click()}>
+                  <Upload size={18}/><b>{cloudAssetsBusy ? 'Uploading media…' : 'Upload to cloud library'}</b><span>Private storage · up to 8 MB per file</span>
+                </button>
+                {cloudAssetsError && <div className="ai-lab-error" role="alert">{cloudAssetsError}</div>}
+                {cloudAssetsLoading ? <div className="empty-assets">Loading your cloud media…</div> : cloudAssetItems.map(asset => (
+                  <div className="media-item" key={asset.id}>
+                    <span className="media-thumb">{asset.mimeType.startsWith('video/') ? <Film size={17}/> : asset.mimeType.startsWith('audio/') ? <Music2 size={17}/> : <ImageIcon size={17}/>}</span>
+                    <span className="media-meta"><b>{asset.name}</b><small>{(asset.sizeBytes/1024/1024).toFixed(2)} MB · Private</small></span>
+                    <button className="mini-x" title="Add to project" aria-label={'Add '+asset.name+' to project'} onClick={() => void addCloudAssetToProject(asset)}><Plus size={14}/></button>
+                    <button className="mini-x" title="Delete cloud asset" aria-label={'Delete '+asset.name} onClick={() => void deleteCloudAsset(asset.id)}><X size={14}/></button>
+                  </div>
+                ))}
+                {!cloudAssetsLoading && !cloudAssetItems.length && <div className="empty-assets">Your private cloud library is empty. Upload media to reuse it across projects.</div>}
+              </>}
               {photoClips.map(photo => (
                     <div key={photo.id} className={'media-item ' + (selectedPhotoId === photo.id ? 'media-selected' : '')} onClick={() => setSelectedPhotoId(photo.id)}>
                       <span className="media-thumb"><ImageIcon size={18} /></span>
@@ -4944,6 +5037,7 @@ export default function App() {
         <form className="ai-copilot-input" onSubmit={e => { e.preventDefault(); runAiEdit(); }}><input value={aiPrompt} onChange={e => setAiPrompt(e.target.value)} placeholder="Tell AI what to edit…" aria-label="AI edit instruction"/><button type="submit" disabled={!aiPrompt.trim() || aiBusy} aria-label="Send edit instruction">{aiBusy ? <Loader2 className="spin" size={17} /> : <ArrowUp size={17} />}</button></form>
         <small className="ai-copilot-note">AI requests use the provider configured for this independent Creative Engine deployment. Editing actions are applied to this local project.</small>
       </section>}
+      <input ref={cloudAssetInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/webm,video/mp4,video/webm,video/quicktime" multiple hidden onChange={e => void uploadCloudAssets(e.target.files)} />
       <input
         ref={fileRef}
         type="file"
