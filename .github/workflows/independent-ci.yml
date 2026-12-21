@@ -1,0 +1,20 @@
+name: Independent migration CI
+on:
+  push:
+    branches: [independent-hosting-migration]
+  pull_request:
+    branches: [independent-hosting-migration]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install
+      - run: npm run api:check
+      - run: npm run build
