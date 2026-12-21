@@ -73,8 +73,36 @@ try {
   assert.equal(await page.title(), 'Creative Engine 2', 'The cached app shell should reopen without internet access.');
   assert.ok(await page.locator('#root').evaluate(element => element.childElementCount > 0), 'The offline app shell should render.');
 
-  assert.deepEqual(pageErrors, [], 'The app should not throw uncaught browser errors during online or offline startup.');
-  process.stdout.write('Browser smoke tests passed: app render, API/database reachability, PWA manifest, service-worker control, and offline shell.\n');
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('heading', { name: 'Your projects' }).waitFor();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'Sign in to Creative Engine' }).waitFor();
+  await dialog.getByRole('button', { name: 'New here? Create an account' }).click();
+
+  const email = 'browser-' + Date.now() + '@example.test';
+  const password = 'CreativeEngineE2E2026!';
+  await page.getByLabel('Your name').fill('Browser QA');
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await dialog.getByRole('button', { name: 'Create account', exact: true }).click();
+  await page.getByText('Browser QA', { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const loginDialog = page.getByRole('dialog');
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await loginDialog.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByText('Browser QA', { exact: true }).waitFor({ timeout: 15000 });
+
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Google sign-in has not been configured by the server administrator yet.' }).waitFor({ timeout: 15000 });
+
+  assert.deepEqual(pageErrors, [], 'The app should not throw uncaught browser errors during online, offline, or account flows.');
+  process.stdout.write('Browser smoke tests passed: app render, API/database, PWA offline shell, account registration/login, and Google OAuth fallback.\n');
 } finally {
   await context.setOffline(false).catch(() => {});
   await browser.close();
