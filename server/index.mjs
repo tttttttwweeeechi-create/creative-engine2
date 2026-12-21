@@ -78,6 +78,49 @@ app.post('/api/projects',auth,async(req,res)=>{const name=String(req.body?.name|
 app.get('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,project_data,updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true,id:r.rows[0].id,name:r.rows[0].name,updatedAt:r.rows[0].updatedAt,projectData:JSON.stringify(r.rows[0].project_data)});});
 app.delete('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('DELETE FROM ce_projects WHERE id=$1 AND owner_id=$2 RETURNING id',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true});});
 
+
+async function runCompatibleAI(messages, maxTokens = 1800) {
+  if (!process.env.AI_API_KEY || !process.env.AI_BASE_URL || !process.env.AI_MODEL) throw new Error('AI planning is not configured yet.');
+  const response = await fetch(process.env.AI_BASE_URL.replace(/\/$/, '') + '/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + process.env.AI_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: process.env.AI_MODEL, messages, temperature: 0.25, max_tokens: maxTokens }),
+    signal: AbortSignal.timeout(60000),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error('AI provider returned HTTP ' + response.status + '.');
+  const answer = data.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI provider returned no answer.');
+  return answer.trim();
+}
+app.post('/api/intelligence/storyboard',auth,async(req,res)=>{
+  const prompt=String(req.body?.prompt||'').trim().slice(0,3000); if(!prompt)return res.status(400).json({ok:false,error:'A storyboard prompt is required.'});
+  try { const answer=await runCompatibleAI([{role:'system',content:'Create a concise, practical storyboard with numbered scenes, shot type, visual action, camera movement, narration and sound notes. Do not claim anything has been rendered.'},{role:'user',content:prompt}]);res.json({ok:true,answer,jobId:randomUUID()}); }
+  catch(e){res.status(502).json({ok:false,error:e.message||'Storyboard generation failed.'});}
+});
+app.post('/api/intelligence/captions',auth,async(req,res)=>{
+  const prompt=String(req.body?.prompt||'').trim().slice(0,3000);if(!prompt)return res.status(400).json({ok:false,error:'Caption text is required.'});
+  try {const answer=await runCompatibleAI([{role:'system',content:'Write accurate, engaging social-video captions from the supplied script. Do not invent claims, names or facts. Return caption options and relevant hashtags.'},{role:'user',content:prompt}]);res.json({ok:true,answer,jobId:randomUUID()});}
+  catch(e){res.status(502).json({ok:false,error:e.message||'Caption drafting failed.'});}
+});
+app.post('/api/dimension/scene-plan',auth,async(req,res)=>{
+  const prompt=String(req.body?.prompt||'').trim().slice(0,3000);if(!prompt)return res.status(400).json({ok:false,error:'A scene description is required.'});
+  try {const scene=await runCompatibleAI([{role:'system',content:'Create a structured 3D scene specification with environment, objects, dimensions, materials, lighting, camera and render notes. This is a written plan only, not a rendered 3D asset.'},{role:'user',content:prompt}]);res.json({ok:true,scene,jobId:randomUUID()});}
+  catch(e){res.status(502).json({ok:false,error:e.message||'3D scene planning failed.'});}
+});
+app.post('/api/intelligence/editor-command',auth,async(req,res)=>{
+  const instruction=String(req.body?.instruction||'').trim().slice(0,2000);const context=req.body?.context&&typeof req.body.context==='object'?req.body.context:{};
+  if(!instruction)return res.status(400).json({ok:false,error:'Tell the AI what you want changed.'});
+  const allowed=['split_clip','delete_clip','remove_photo_overlay','set_title','enable_title','set_clip_volume','set_music_volume','set_speed','set_filter','add_sound_effect','move_clip','trim_start','trim_end'];
+  try {
+    const raw=await runCompatibleAI([{role:'system',content:'You are the Creative Engine timeline assistant. Return ONLY valid JSON with keys actions and reply. actions must contain zero or one object with action and optional value. Allowed actions: '+allowed.join(', ')+'. Use only a clearly requested action supported by the supplied context. Never invent clip IDs. If unclear, return actions:[] and ask a short clarification in reply. Do not claim an action was applied.'},{role:'user',content:'Editor context: '+JSON.stringify(context).slice(0,3500)+'\nUser instruction: '+instruction}],1000);
+    const cleaned=raw.replace(/^\s*```(?:json)?\s*/i,'').replace(/\s*```\s*$/,'');
+    const parsed=JSON.parse(cleaned);const actions=Array.isArray(parsed.actions)?parsed.actions.slice(0,1):[];
+    const safe=actions.filter(x=>x&&allowed.includes(x.action)).map(x=>({action:x.action,...(['string','number'].includes(typeof x.value)?{value:x.value}:{})}));
+    res.json({ok:true,actions:safe,reply:typeof parsed.reply==='string'?parsed.reply.slice(0,500):'I reviewed your editing request.'});
+  } catch(e){res.status(502).json({ok:false,error:e.message||'The AI editor could not respond.'});}
+});
+
 app.post('/api/intelligence/plan',auth,async(req,res)=>{
   const prompt=String(req.body?.prompt||'').trim().slice(0,12000);if(!prompt)return res.status(400).json({ok:false,error:'A prompt is required.'});
   if(!process.env.AI_API_KEY||!process.env.AI_BASE_URL||!process.env.AI_MODEL)return res.status(503).json({ok:false,error:'AI planning is not configured yet.'});
@@ -99,9 +142,56 @@ app.post('/api/providers/elevenlabs/speech',auth,(req,res)=>elevenAudio(req,res,
 app.post('/api/providers/elevenlabs/sound-effects',auth,(req,res)=>elevenAudio(req,res,'sound'));
 app.post('/api/providers/elevenlabs/music',auth,(req,res)=>elevenAudio(req,res,'music'));
 
-app.post('/api/motion/generate',auth,async(req,res)=>{if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,error:'Runway is not configured.'});const prompt=String(req.body?.prompt||'').trim().slice(0,1000);if(!prompt)return res.status(400).json({ok:false,error:'A video prompt is required.'});const r=await fetch('https://api.dev.runwayml.com/v1/text_to_video',{method:'POST',headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:JSON.stringify({model:process.env.RUNWAY_MODEL||'gen4_turbo',promptText:prompt,duration:Math.min(10,Math.max(5,Number(req.body?.durationSeconds||5))),ratio:'1280:720'}),signal:AbortSignal.timeout(45000)});const data=await r.json();res.status(r.status).json(r.ok?{ok:true,taskId:data.id||data.taskId,status:data.status||'PENDING'}:{ok:false,message:data.error||'Runway rejected the request.'});});
-app.get('/api/motion/task/:taskId',auth,async(req,res)=>{if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,error:'Runway is not configured.'});const r=await fetch('https://api.dev.runwayml.com/v1/tasks/'+encodeURIComponent(req.params.taskId),{headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06'},signal:AbortSignal.timeout(20000)});const data=await r.json();const status=String(data.status||'processing').toLowerCase();const output=Array.isArray(data.output)?data.output[0]:data.output;res.status(r.status).json(r.ok?{ok:true,status:status==='succeeded'?'completed':status==='failed'?'failed':status,videoUrl:typeof output==='string'?output:output?.url,filename:'creative-engine-generated-video.mp4',message:data.failure||undefined}:{ok:false,message:'Could not retrieve Runway task.'});});
 
+app.post('/api/motion/generate',auth,async(req,res)=>{
+  if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,message:'Runway is not configured.'});
+  const prompt=String(req.body?.prompt||'').trim().slice(0,1800),duration=Number(req.body?.durationSeconds||5);
+  if(!prompt)return res.status(400).json({ok:false,message:'A video prompt is required.'});
+  if(!Number.isFinite(duration)||duration<4||duration>30)return res.status(400).json({ok:false,message:'Choose a duration from 4 to 30 seconds.'});
+  try {
+    const r=await fetch('https://api.dev.runwayml.com/v1/text_to_video',{method:'POST',headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:JSON.stringify({model:'seedance2_5',promptText:prompt,duration,ratio:'1280:720'}),signal:AbortSignal.timeout(45000)});
+    const data=await r.json();if(!r.ok)return res.status(r.status===429?429:502).json({ok:false,message:r.status===429?'Runway is busy or rate-limited. Wait before trying again.':'Runway could not accept this video request.'});
+    const taskId=data.id||data.taskId;if(!taskId)return res.status(502).json({ok:false,message:'Runway did not return a task ID.'});
+    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'runway_video','processing',{prompt,durationSeconds:duration},{taskId}]);
+    res.json({ok:true,jobId,taskId,status:'processing',provider:'Runway'});
+  } catch(e){console.error(e);res.status(502).json({ok:false,message:'Runway could not start the video task. No automatic retry was sent.'});}
+});
+app.post('/api/motion/image-to-video',auth,async(req,res)=>{
+  if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,message:'Runway is not configured.'});
+  const prompt=String(req.body?.prompt||'').trim().slice(0,1000),imageDataUrl=String(req.body?.imageDataUrl||''),filename=String(req.body?.filename||'source-image').replace(/[^A-Za-z0-9._-]/g,'_').slice(0,120),duration=Number(req.body?.durationSeconds||5);
+  if(!prompt)return res.status(400).json({ok:false,message:'Describe how the image should move.'});
+  if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl)||imageDataUrl.length>7000000)return res.status(400).json({ok:false,message:'Choose a PNG, JPEG or WebP image no larger than 5 MB.'});
+  if(![5,10].includes(duration))return res.status(400).json({ok:false,message:'Image-to-video supports 5- or 10-second clips.'});
+  try{
+    const r=await fetch('https://api.dev.runwayml.com/v1/image_to_video',{method:'POST',headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:JSON.stringify({model:'seedance2_5',promptImage:imageDataUrl,promptText:prompt,duration}),signal:AbortSignal.timeout(45000)});
+    const data=await r.json();if(!r.ok)return res.status(r.status===429?429:502).json({ok:false,message:r.status===429?'Runway is busy or rate-limited.':'Runway could not accept this image-to-video request.'});
+    const taskId=data.id||data.taskId;if(!taskId)return res.status(502).json({ok:false,message:'Runway did not return a task ID.'});
+    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'runway_video','processing',{mode:'image-to-video',prompt,durationSeconds:duration,sourceImageName:filename},{taskId}]);
+    res.json({ok:true,jobId,taskId,status:'processing',provider:'Runway',mode:'image-to-video'});
+  }catch(e){console.error(e);res.status(502).json({ok:false,message:'Runway could not start the image-to-video task. No automatic retry was sent.'});}
+});
+app.get('/api/motion/task/:taskId',auth,async(req,res)=>{
+  if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,message:'Runway is not configured.'});
+  const taskId=String(req.params.taskId||'');if(!/^[A-Za-z0-9_-]{8,120}$/.test(taskId))return res.status(400).json({ok:false,message:'Invalid video task ID.'});
+  try{
+    const job=await pool.query("SELECT id,status,output_data FROM ce_jobs WHERE owner_id=$1 AND kind='runway_video' AND output_data->>'taskId'=$2 ORDER BY created_at DESC LIMIT 1",[req.user.id,taskId]);
+    if(!job.rowCount)return res.status(404).json({ok:false,message:'Video task was not found for this account.'});
+    const prior=job.rows[0].output_data||{};
+    if(prior.mediaUrl)return res.json({ok:true,status:'completed',videoUrl:prior.mediaUrl,filename:prior.filename||'creative-engine-generated-video.mp4'});
+    const r=await fetch('https://api.dev.runwayml.com/v1/tasks/'+encodeURIComponent(taskId),{headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06'},signal:AbortSignal.timeout(20000)});
+    const data=await r.json();if(!r.ok)return res.status(r.status===429?429:502).json({ok:false,message:'Could not retrieve the Runway task status.'});
+    const status=String(data.status||'UNKNOWN').toUpperCase();
+    if(status==='FAILED'||status==='CANCELED'||status==='CANCELLED'){const message=String(data.failure||'Runway did not complete this video task.').slice(0,300);await pool.query("UPDATE ce_jobs SET status='failed',output_data=$1 WHERE id=$2",[ {...prior,taskStatus:'failed',failure:message},job.rows[0].id]);return res.json({ok:true,status:'failed',message});}
+    if(status!=='SUCCEEDED'&&status!=='COMPLETED')return res.json({ok:true,status:status.toLowerCase()});
+    const outputs=Array.isArray(data.output)?data.output:[];const videoSource=outputs.find(x=>typeof x==='string'&&/^https:\/\//.test(x));
+    if(!videoSource)return res.status(502).json({ok:false,message:'Runway completed the task but did not return a video file.'});
+    const media=await fetch(videoSource,{signal:AbortSignal.timeout(45000)});if(!media.ok)return res.status(502).json({ok:false,message:'The generated video is not downloadable yet. Check again shortly.'});
+    const bytes=Buffer.from(await media.arrayBuffer());if(!bytes.length||bytes.length>60000000)return res.status(413).json({ok:false,message:'The generated video exceeds the 60 MB import limit.'});
+    await mkdir(mediaDir,{recursive:true});const filename='runway-'+taskId+'.mp4';await writeFile(path.join(mediaDir,filename),bytes,{flag:'wx'}).catch(async err=>{if(err.code!=='EEXIST')throw err;});
+    const mediaUrl='/media/'+filename;await pool.query("UPDATE ce_jobs SET status='completed',output_data=$1 WHERE id=$2",[ {...prior,taskStatus:'completed',mediaUrl,filename,provider:'Runway'},job.rows[0].id]);
+    res.json({ok:true,status:'completed',videoUrl:mediaUrl,filename});
+  }catch(e){console.error(e);res.status(502).json({ok:false,message:'The video task could not be checked. Please try again.'});}
+});
 app.use((err,_req,res,_next)=>{console.error('Unhandled API error',err);res.status(500).json({ok:false,error:'An unexpected server error occurred.'});});
 await mkdir(mediaDir,{recursive:true});
 await pool.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
