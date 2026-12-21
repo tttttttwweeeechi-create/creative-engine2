@@ -34,12 +34,12 @@ The independent branch currently includes:
 - PostgreSQL cloud projects, optimistic save-conflict checks, 10 recovery versions and restore.
 - Shared team board, role-based invitations and shareable invite links (automatic invitation email is not connected).
 - Export usage tracking and idempotent reserve/complete/release endpoints; in-app billing remains disabled.
-- AI production plans, storyboards, caption drafts, 3D scene specifications and editor command proposals.
+- AI production plans, storyboards, caption drafts, 3D scene specifications, editor command proposals and a safe official-documentation learner.
 - Vision-based Auto Edit planning when the selected AI model supports image input.
 - Image generation, Runway text/image-to-video task handling and ElevenLabs voices/audio/music/transcription.
 - Local editor autosave and local export remain independent of cloud sign-in.
 
-Still to migrate and verify: provider-learning, full media asset management, account email verification/password recovery, Google OAuth, and complete end-to-end browser tests. Video multi-track export and provider-generated assets need real-account integration tests.
+Still to migrate and verify: full media asset management, account email verification/password recovery, Google OAuth, and complete end-to-end browser tests. Video multi-track export and provider-generated assets need real-account integration tests.
 
 CI currently verifies Node server syntax, the Vite production build, and that the frontend no longer imports the AppDeploy client. Passing CI does not prove live provider credentials, database provisioning or deployed app behavior.
 
