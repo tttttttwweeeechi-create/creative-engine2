@@ -63,6 +63,8 @@ assert(inviteCode, 'Team invite code was not included in the link.');
 const second = await call('/api/auth/register', { method: 'POST', body: { email: secondEmail, password, displayName: 'Smoke Member' } });
 const memberCookie = second.response.headers.get('set-cookie')?.split(';')[0];
 assert(memberCookie, 'Second account registration failed.');
+const invitedTeamPreview = await call('/api/team', { cookie: memberCookie });
+assert(invitedTeamPreview.data.pendingInvite === true && invitedTeamPreview.data.role === null, 'Opening the team tab must not create a separate workspace before accepting an invitation.');
 await call('/api/team/join', { method: 'POST', cookie: memberCookie, body: { code: inviteCode } });
 const members = await call('/api/team', { cookie: ownerCookie });
 assert(members.data.members?.length === 2, 'Team invitation acceptance failed.');
