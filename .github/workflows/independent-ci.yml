@@ -29,6 +29,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - name: Install Chromium for browser smoke tests
+        run: npx playwright install --with-deps chromium
       - run: npm run api:check
       - run: npm test
       - run: node --version
@@ -50,6 +52,8 @@ jobs:
           exit 1
       - name: Run database and API smoke tests
         run: npm run api:smoke
+      - name: Run browser and offline-shell smoke tests
+        run: npm run test:browser
       - name: Stop independent API
         if: always()
         run: if [ -f /tmp/ce-api.pid ]; then kill "$(cat /tmp/ce-api.pid)" || true; fi
