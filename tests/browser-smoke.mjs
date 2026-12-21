@@ -144,6 +144,11 @@ try {
     }));
     throw new Error('Imported test image did not become available to the export renderer. Diagnostics: ' + JSON.stringify({ diagnostics, pageErrors, consoleErrors, failedRequests }));
   }
+  await page.waitForFunction(() => {
+    const preview = document.querySelector('.preview-area .video-frame img.photo-overlay-preview');
+    return Boolean(preview && preview.complete && preview.naturalWidth > 0);
+  }, undefined, { timeout: 10000 });
+
   await page.locator('button.export-btn').first().click();
   const exportDialog = page.getByRole('dialog', { name: 'Export settings' });
   await exportDialog.waitFor();
