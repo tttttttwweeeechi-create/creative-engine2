@@ -138,7 +138,7 @@ app.get('/api/providers/health',auth,async(_req,res)=>{
     try{
       const parsed=new URL(process.env.LOCAL_AI_BASE_URL);
       if(parsed.protocol!=='http:'||!['localhost','127.0.0.1','::1'].includes(parsed.hostname))throw new Error('Local AI endpoint must use localhost.');
-      const response=await fetch(parsed.toString().replace(/\\/$/,'')+'/models',{signal:AbortSignal.timeout(5000)});
+      const response=await fetch(parsed.toString().replace(/\/$/,'')+'/models',{signal:AbortSignal.timeout(5000)});
       localAi=response.ok?{status:'connected',message:'Local model server is reachable'}:{status:'unavailable',message:'Local model server returned HTTP '+response.status};
     }catch{localAi={status:'unavailable',message:'Local Ollama server is not reachable on this host'};}
   }
@@ -308,7 +308,7 @@ async function runCompatibleAI(messages, maxTokens = 1800) {
   if(process.env.LOCAL_AI_BASE_URL&&process.env.LOCAL_AI_MODEL){
     const parsed=new URL(process.env.LOCAL_AI_BASE_URL);
     if(parsed.protocol!=='http:'||!['localhost','127.0.0.1','::1'].includes(parsed.hostname))throw new Error('Local AI endpoint must use localhost.');
-    const response=await fetch(parsed.toString().replace(/\\/$/,'')+'/chat/completions',{
+    const response=await fetch(parsed.toString().replace(/\/$/,'')+'/chat/completions',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({model:process.env.LOCAL_AI_MODEL,messages,temperature:0.25,max_tokens:maxTokens}),
