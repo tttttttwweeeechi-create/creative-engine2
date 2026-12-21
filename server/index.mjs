@@ -237,8 +237,13 @@ async function teamRole(userId) {
   return r.rowCount ? r.rows[0] : null;
 }
 app.get('/api/team', auth, async (req,res) => {
-  await ensureWorkspace(req.user.id);
-  const role = await teamRole(req.user.id);
+  let role = await teamRole(req.user.id);
+  if (!role) {
+    const pendingInvite = await pool.query('SELECT id FROM ce_team_invites WHERE email=$1 AND accepted_at IS NULL AND expires_at>NOW() LIMIT 1', [req.user.email.toLowerCase()]);
+    if (pendingInvite.rowCount) return res.json({ok:true,role:null,members:[],projects:[],pendingInvite:true});
+    await ensureWorkspace(req.user.id);
+    role = await teamRole(req.user.id);
+  }
   if (!role) return res.json({ok:true,role:null,members:[],projects:[]});
   const [members,projects] = await Promise.all([
     pool.query('SELECT u.id AS "userId",u.display_name AS name,u.email,m.role,ARRAY[]::text[] AS scopes FROM ce_team_members m JOIN ce_users u ON u.id=m.user_id WHERE m.workspace_id=$1 ORDER BY m.joined_at', [role.workspaceId]),
