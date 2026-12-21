@@ -4606,6 +4606,15 @@ export default function App() {
                   {title}
                 </div>
               </div>
+            ) : photoClips.length ? (
+              <div className="video-frame" style={{ transform: 'scale(' + zoom + ')' }}>
+                {photoClips.filter(photo => previewTimelineTime >= photo.timelineStart && previewTimelineTime < photo.timelineStart + photo.duration).map(photo => {
+                  const pose = photoPoseAt(photo, previewTimelineTime);
+                  return <img key={photo.id} className="photo-overlay-preview" src={photo.url} alt={photo.name} style={{ left: 'calc(50% + ' + pose.x + '%)', top: 'calc(50% + ' + pose.y + '%)', opacity: pose.opacity, transform: 'translate(-50%, -50%) rotate(' + pose.rotation + 'deg) scale(' + pose.scale + ')' }} />;
+                })}
+                {titleEnabled && previewTimelineTime >= titleStart && previewTimelineTime < titleStart + titleDuration && <div className="title-overlay visible" style={{ fontSize: titleSize / 2, color: titleColor, fontFamily: titleFont, WebkitTextStroke: titleOutline > 0 ? Math.min(2, titleOutline / 3) + 'px rgba(0,0,0,.85)' : '0 transparent', textShadow: titleShadow ? '0 3px 12px rgba(0,0,0,.75)' : 'none', background: titleBackground ? 'rgba(5,12,16,.72)' : 'transparent', padding: titleBackground ? '8px 16px' : '0', opacity: previewPose.opacity, left: 'calc(50% + ' + previewPose.x + '%)', top: 'calc(82% + ' + previewPose.y + '%)', transform: 'translate(-50%,-50%) rotate(' + previewPose.rotation + 'deg) scale(' + previewPose.scale + ')' }}>{title}</div>}
+                {!photoClips.some(photo => previewTimelineTime >= photo.timelineStart && previewTimelineTime < photo.timelineStart + photo.duration) && <div className="preview-empty"><b>No image at this point</b><small>Move the playhead to an image clip.</small></div>}
+              </div>
             ) : (
               <button
                 className="preview-empty"
