@@ -226,10 +226,22 @@ try {
   for await (const chunk of videoExportStream) exportedBytes += chunk.length;
   assert.ok(exportedBytes > 1000, 'The exported video should contain encoded media, not an empty file.');
 
+  await page.locator('button.export-btn').first().click();
+  const cancelDialog = page.getByRole('dialog', { name: 'Export settings' });
+  await cancelDialog.waitFor();
+  const unexpectedDownload = page.waitForEvent('download', { timeout: 3000 }).then(() => true).catch(() => false);
+  await cancelDialog.getByRole('button', { name: 'Export Video', exact: true }).click();
+  const cancelButton = page.locator('.export-status-actions button').filter({ hasText: 'Cancel' });
+  await cancelButton.waitFor({ timeout: 10000 });
+  await cancelButton.click();
+  await page.getByText('Export cancelled · no video file was downloaded', { exact: true }).waitFor({ timeout: 10000 });
+  assert.equal(await unexpectedDownload, false, 'Cancelling an export must not download a partial video file.');
+
+
 
 
   assert.deepEqual(pageErrors, [], 'The app should not throw uncaught browser errors during online, offline, or account flows.');
-  process.stdout.write('Browser smoke tests passed: app render, API/database, PWA offline shell, account registration/login, Google OAuth fallback, image-only export, and imported-video export.\n');
+  process.stdout.write('Browser smoke tests passed: app render, API/database, PWA offline shell, account registration/login, Google OAuth fallback, image-only preview/export, imported-video playback/export, and cancellation without partial downloads.\n');
 } finally {
   await context.setOffline(false).catch(() => {});
   await browser.close();
