@@ -32,7 +32,7 @@ function setSession(res, user) {
 function sessionToken(req) {
   const raw = req.headers.cookie || '';
   const cookie = raw.split(';').map(x => x.trim()).find(x => x.startsWith('ce_session='));
-  return cookie ? decodeURIComponent(cookie.slice('ce_session='.length)) : req.headers.authorization?.replace(/^Bearer\\s+/i, '');
+  return cookie ? decodeURIComponent(cookie.slice('ce_session='.length)) : req.headers.authorization?.replace(/^Bearer\s+/i, '');
 }
 async function auth(req, res, next) {
   try {
@@ -48,7 +48,7 @@ const safeUser = u => ({ id:u.id, email:u.email, displayName:u.displayName });
 app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1'); res.json({ok:true,name:'Creative Engine API',version:'1.0.0',database:'connected'}); } catch { res.status(503).json({ok:false,database:'unavailable'}); } });
 app.post('/api/auth/register', async (req,res) => {
   const email=String(req.body?.email||'').trim().toLowerCase(), password=String(req.body?.password||''), displayName=String(req.body?.displayName||'').trim().slice(0,80);
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || password.length<10) return res.status(400).json({ok:false,error:'Enter a valid email and a password of at least 10 characters.'});
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length<10) return res.status(400).json({ok:false,error:'Enter a valid email and a password of at least 10 characters.'});
   try { const hash=await bcrypt.hash(password,12); const r=await pool.query('INSERT INTO ce_users(id,email,password_hash,display_name) VALUES($1,$2,$3,$4) RETURNING id,email,display_name AS "displayName"',[randomUUID(),email,hash,displayName||email.split('@')[0]]); setSession(res,r.rows[0]); res.status(201).json({ok:true,user:safeUser(r.rows[0])}); }
   catch(e) { if(e.code==='23505') return res.status(409).json({ok:false,error:'An account with this email already exists.'}); console.error(e); res.status(500).json({ok:false,error:'Could not create account.'}); }
 });
@@ -80,7 +80,7 @@ app.delete('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('D
 app.post('/api/intelligence/plan',auth,async(req,res)=>{
   const prompt=String(req.body?.prompt||'').trim().slice(0,12000);if(!prompt)return res.status(400).json({ok:false,error:'A prompt is required.'});
   if(!process.env.AI_API_KEY||!process.env.AI_BASE_URL||!process.env.AI_MODEL)return res.status(503).json({ok:false,error:'AI planning is not configured yet.'});
-  try { const r=await fetch(process.env.AI_BASE_URL.replace(/\\/$/,'')+'/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+process.env.AI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.AI_MODEL,messages:[{role:'system',content:'You are Creative Engine 2, a practical creative-production assistant. Never claim an asset was generated unless a provider created it.'},{role:'user',content:'Create a practical production plan with understanding, steps, assets_needed, risks and next_action. Request: '+prompt}],temperature:0.35}),signal:AbortSignal.timeout(45000)});const data=await r.json();if(!r.ok)return res.status(502).json({ok:false,error:'AI provider returned HTTP '+r.status+'.'});const answer=data.choices?.[0]?.message?.content;if(!answer)return res.status(502).json({ok:false,error:'AI provider returned no answer.'});const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'intelligence_plan','completed',{prompt},{answer}]);res.json({ok:true,jobId,answer}); }
+  try { const r=await fetch(process.env.AI_BASE_URL.replace(/\/$/,'')+'/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+process.env.AI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.AI_MODEL,messages:[{role:'system',content:'You are Creative Engine 2, a practical creative-production assistant. Never claim an asset was generated unless a provider created it.'},{role:'user',content:'Create a practical production plan with understanding, steps, assets_needed, risks and next_action. Request: '+prompt}],temperature:0.35}),signal:AbortSignal.timeout(45000)});const data=await r.json();if(!r.ok)return res.status(502).json({ok:false,error:'AI provider returned HTTP '+r.status+'.'});const answer=data.choices?.[0]?.message?.content;if(!answer)return res.status(502).json({ok:false,error:'AI provider returned no answer.'});const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'intelligence_plan','completed',{prompt},{answer}]);res.json({ok:true,jobId,answer}); }
   catch(e){console.error(e);res.status(502).json({ok:false,error:'AI planning service is unavailable.'});}
 });
 
