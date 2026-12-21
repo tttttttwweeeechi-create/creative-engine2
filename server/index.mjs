@@ -129,6 +129,13 @@ app.delete('/api/team/projects/:id',auth,async(req,res)=>{
   const r=await pool.query('DELETE FROM ce_team_projects WHERE id=$1 RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Shared project not found.'});res.json({ok:true});
 });
 
+
+app.get('/api/billing/status',auth,(_req,res)=>res.json({ok:true,enabled:false,mode:'disabled',testKeysConfigured:false,message:'Billing is disabled in this independent migration build.'}));
+app.get('/api/billing/me',auth,(req,res)=>res.json({ok:true,enabled:false,plan:'free',status:'inactive',userId:req.user.id}));
+app.get('/api/credits/me',auth,(_req,res)=>res.json({ok:true,enabled:false,balance:0,entries:[]}));
+app.post('/api/billing/initialize',auth,(_req,res)=>res.status(503).json({ok:false,error:'Billing is disabled. Creative Engine is not accepting payments in this migration build.'}));
+app.post('/api/billing/verify',auth,(_req,res)=>res.status(503).json({ok:false,error:'Payment verification is disabled. No transactions can be applied in this migration build.'}));
+
 app.get('/api/exports/usage',auth,async(req,res)=>{
   const r=await pool.query('SELECT count FROM ce_export_usage WHERE owner_id=$1',[req.user.id]);
   res.json({ok:true,count:r.rowCount?r.rows[0].count:0,watermarkActive:false,premiumActive:false});
