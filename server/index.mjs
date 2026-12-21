@@ -7,7 +7,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 const { Pool } = pg;
@@ -103,4 +104,12 @@ app.get('/api/motion/task/:taskId',auth,async(req,res)=>{if(!process.env.RUNWAY_
 
 app.use((err,_req,res,_next)=>{console.error('Unhandled API error',err);res.status(500).json({ok:false,error:'An unexpected server error occurred.'});});
 await mkdir(mediaDir,{recursive:true});
+await pool.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
+if (existsSync(path.resolve('dist/index.html'))) {
+  app.use(express.static(path.resolve('dist')));
+  app.use((req,res,next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api/') && !req.path.startsWith('/media/')) return res.sendFile(path.resolve('dist/index.html'));
+    next();
+  });
+}
 app.listen(port,()=>console.log('Creative Engine API listening on '+port));
