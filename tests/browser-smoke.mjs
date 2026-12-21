@@ -215,7 +215,7 @@ try {
   const videoDownloadPromise = page.waitForEvent('download', { timeout: 30000 });
   await videoExportDialog.getByRole('button', { name: 'Export Video', exact: true }).click();
   const videoExport = await videoDownloadPromise;
-  assert.match(videoExport.suggestedFilename(), /\\.(webm|mp4)$/i, 'A video timeline should produce a downloadable video file.');
+  assert.match(videoExport.suggestedFilename(), /\.(webm|mp4)$/i, 'A video timeline should produce a downloadable video file.');
   const videoExportStream = await videoExport.createReadStream();
   let exportedBytes = 0;
   for await (const chunk of videoExportStream) exportedBytes += chunk.length;
