@@ -2708,6 +2708,9 @@ export default function App() {
         try { await api.post('/api/exports/release', { exportId }); } catch { /* The reservation expires automatically if release cannot reach the server. */ }
         exportReserved = false;
       }
+      canvas.width = originalCanvasWidth;
+      canvas.height = originalCanvasHeight;
+      setExportProgress(0);
       setExporting(false);
       exportInFlightRef.current = false;
       setExportMessage(error instanceof Error ? error.message : 'The browser could not start video capture.');
