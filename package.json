@@ -10,7 +10,8 @@
     "api:start": "node server/index.mjs",
     "api:dev": "node --watch --env-file-if-exists=.env server/index.mjs",
     "api:check": "node --check server/index.mjs",
-    "start": "npm run api:start"
+    "start": "npm run api:start",
+    "api:smoke": "node server/smoke.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
