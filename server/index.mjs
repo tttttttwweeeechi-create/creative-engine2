@@ -74,6 +74,50 @@ app.get('/api/providers/health',auth,async(_req,res)=>{
   const [runway,elevenlabs]=await Promise.all([check('RUNWAY_API_KEY','https://api.dev.runwayml.com/v1/organization',{Authorization:'Bearer '+(process.env.RUNWAY_API_KEY||''),'X-Runway-Version':'2024-11-06'}),check('ELEVENLABS_API_KEY','https://api.elevenlabs.io/v1/user/subscription',{'xi-api-key':process.env.ELEVENLABS_API_KEY||''})]); res.json({ok:true,readOnly:true,providers:{runway,elevenlabs}});
 });
 
+
+app.get('/api/exports/usage',auth,async(req,res)=>{
+  const r=await pool.query('SELECT count FROM ce_export_usage WHERE owner_id=$1',[req.user.id]);
+  res.json({ok:true,count:r.rowCount?r.rows[0].count:0,watermarkActive:false,premiumActive:false});
+});
+app.post('/api/exports/sync',auth,async(req,res)=>{
+  const count=Math.max(0,Math.min(1000000,Math.floor(Number(req.body?.count)||0)));
+  const r=await pool.query('INSERT INTO ce_export_usage(owner_id,count) VALUES($1,$2) ON CONFLICT(owner_id) DO UPDATE SET count=GREATEST(ce_export_usage.count,EXCLUDED.count),updated_at=NOW() RETURNING count',[req.user.id,count]);
+  res.json({ok:true,count:r.rows[0].count});
+});
+app.post('/api/exports/reserve',auth,async(req,res)=>{
+  const exportId=String(req.body?.exportId||'');
+  if(!/^exp_[A-Za-z0-9_-]{8,100}$/.test(exportId))return res.status(400).json({ok:false,error:'Invalid export reservation ID.'});
+  try{
+    await pool.query('INSERT INTO ce_export_reservations(id,owner_id) VALUES($1,$2) ON CONFLICT(id) DO NOTHING',[exportId,req.user.id]);
+    const r=await pool.query('SELECT count FROM ce_export_usage WHERE owner_id=$1',[req.user.id]);
+    res.json({ok:true,count:r.rowCount?r.rows[0].count:0,watermarkActive:false,premiumActive:false});
+  }catch(e){console.error(e);res.status(500).json({ok:false,error:'Could not reserve this export.'});}
+});
+app.post('/api/exports/complete',auth,async(req,res)=>{
+  const exportId=String(req.body?.exportId||'');
+  if(!/^exp_[A-Za-z0-9_-]{8,100}$/.test(exportId))return res.status(400).json({ok:false,error:'Invalid export receipt ID.'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const reservation=await client.query('SELECT id FROM ce_export_reservations WHERE id=$1 AND owner_id=$2 FOR UPDATE',[exportId,req.user.id]);
+    const receipt=await client.query('INSERT INTO ce_export_receipts(id,owner_id) VALUES($1,$2) ON CONFLICT(id) DO NOTHING RETURNING id',[exportId,req.user.id]);
+    if(receipt.rowCount&&reservation.rowCount){
+      await client.query('INSERT INTO ce_export_usage(owner_id,count) VALUES($1,1) ON CONFLICT(owner_id) DO UPDATE SET count=ce_export_usage.count+1,updated_at=NOW()',[req.user.id]);
+    }
+    await client.query('DELETE FROM ce_export_reservations WHERE id=$1 AND owner_id=$2',[exportId,req.user.id]);
+    const usage=await client.query('SELECT count FROM ce_export_usage WHERE owner_id=$1',[req.user.id]);
+    await client.query('COMMIT');
+    res.json({ok:true,count:usage.rowCount?usage.rows[0].count:0});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error(e);res.status(500).json({ok:false,error:'Could not record this export.'});}
+  finally{client.release();}
+});
+app.post('/api/exports/release',auth,async(req,res)=>{
+  const exportId=String(req.body?.exportId||'');
+  if(!/^exp_[A-Za-z0-9_-]{8,100}$/.test(exportId))return res.status(400).json({ok:false,error:'Invalid export reservation ID.'});
+  await pool.query('DELETE FROM ce_export_reservations WHERE id=$1 AND owner_id=$2',[exportId,req.user.id]);
+  res.json({ok:true});
+});
+
 app.get('/api/projects',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes" FROM ce_projects WHERE owner_id=$1 ORDER BY updated_at DESC',[req.user.id]);res.json({ok:true,items:r.rows});});
 
 app.post('/api/projects',auth,async(req,res)=>{
