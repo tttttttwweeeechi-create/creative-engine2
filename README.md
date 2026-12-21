@@ -60,8 +60,8 @@ The independent branch currently includes:
 - Image generation, Runway text/image-to-video task handling and ElevenLabs voices/audio/music/transcription.
 - Local editor autosave and local export remain independent of cloud sign-in.
 
-Still to complete and verify: full end-to-end browser tests, real-device PWA installation, and native APK/desktop installer packaging. Workspace member lists, invitations and shared projects are now scoped to a workspace, with cross-workspace denial covered by the API smoke test. Native APK/desktop installers are not yet packaged. Video multi-track export and provider-generated assets need real-account integration tests.
+Still to complete and verify: real-device PWA installation, public HTTPS deployment, and native APK/desktop installer packaging. Workspace member lists, invitations and shared projects are scoped to a workspace, with cross-workspace denial covered by the API smoke test. Browser smoke tests now cover app launch, offline shell, account registration/sign-in, Google OAuth fallback, image-only timeline import and downloadable video export. Multi-track export behavior and provider-generated assets still need broader real-device and real-account integration tests.
 
-CI currently verifies Node server syntax, the Vite production build, and that the frontend no longer imports the AppDeploy client. Passing CI does not prove live provider credentials, database provisioning or deployed app behavior.
+CI now verifies Node server syntax, unit tests, the Vite production build, Docker Compose configuration, a standalone Docker image, independent API/database flows, private media authorization, workspace isolation, and Playwright browser/offline/export smoke tests. Passing CI does not prove live provider credentials, production database provisioning, public hosting or real-device behavior.
 
 Do not route production traffic to this branch until staging is deployed and tested. Original AppDeploy and Floot projects remain untouched. No live payments are enabled.
