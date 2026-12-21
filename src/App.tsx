@@ -1088,7 +1088,7 @@ export default function App() {
   };
 
   const [aiMessages, setAiMessages] = useState<Array<{ role: 'assistant' | 'user'; text: string }>>([
-    { role: 'assistant', text: 'I am connected to the Creative Engine AI editor. Tell me what to change in this project, or ask me how to improve it.' },
+    { role: 'assistant', text: 'I can help plan edits. Local timeline tools work without an AI provider; AI-generated suggestions need a configured provider.' },
   ]);
   const [selected, setSelected] = useState(0);
   const [playhead, setPlayhead] = useState(0);
@@ -5031,11 +5031,11 @@ export default function App() {
       </div>
       <button className={'ai-float-button ' + (aiOpen ? 'is-open' : '')} onClick={() => setAiOpen(value => !value)} aria-label="Open AI editing assistant" title="AI editing assistant"><Sparkles size={22} /><span>AI</span></button>
       {aiOpen && <section className="ai-copilot" aria-label="AI editing assistant">
-        <div className="ai-copilot-head"><div><span className="ai-orb"><Sparkles size={16} /></span><span><b>AI editor</b><small>{aiBusy ? 'Thinking and editing…' : 'AI model connected · timeline tools'}</small></span></div><button onClick={() => setAiOpen(false)} aria-label="Close AI assistant"><X size={17} /></button></div>
+        <div className="ai-copilot-head"><div><span className="ai-orb"><Sparkles size={16} /></span><span><b>AI editor</b><small>{aiBusy ? 'Thinking and editing…' : 'AI provider optional · local editing available'}</small></span></div><button onClick={() => setAiOpen(false)} aria-label="Close AI assistant"><X size={17} /></button></div>
         <div className="ai-copilot-messages">{aiMessages.map((message, index) => <div key={index} className={'ai-message ' + message.role}>{message.text}</div>)}</div>
         <div className="ai-suggestions"><button onClick={() => setAiPrompt('Split here')}>Split here</button><button onClick={() => setAiPrompt('Add title')}>Add title</button><button onClick={() => setAiPrompt('Mute clip')}>Mute clip</button></div>
         <form className="ai-copilot-input" onSubmit={e => { e.preventDefault(); runAiEdit(); }}><input value={aiPrompt} onChange={e => setAiPrompt(e.target.value)} placeholder="Tell AI what to edit…" aria-label="AI edit instruction"/><button type="submit" disabled={!aiPrompt.trim() || aiBusy} aria-label="Send edit instruction">{aiBusy ? <Loader2 className="spin" size={17} /> : <ArrowUp size={17} />}</button></form>
-        <small className="ai-copilot-note">AI requests use the provider configured for this independent Creative Engine deployment. Editing actions are applied to this local project.</small>
+        <small className="ai-copilot-note">AI suggestions need a provider configured by the app owner. Manual editing and local exports work without provider keys.</small>
       </section>}
       <input ref={cloudAssetInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/webm,video/mp4,video/webm,video/quicktime" multiple hidden onChange={e => void uploadCloudAssets(e.target.files)} />
       <input
