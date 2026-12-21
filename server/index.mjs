@@ -47,6 +47,66 @@ async function auth(req, res, next) {
 }
 const safeUser = u => ({ id:u.id, email:u.email, displayName:u.displayName });
 
+
+const privateMediaDir = path.resolve(process.env.PRIVATE_MEDIA_DIR || './data/private-media');
+const ASSET_LIMIT_BYTES = 8 * 1024 * 1024;
+const ASSET_TYPES = {
+  'image/png': ['png', b => b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))],
+  'image/jpeg': ['jpg', b => b[0]===0xff && b[1]===0xd8 && b[2]===0xff],
+  'image/webp': ['webp', b => b.toString('ascii',0,4)==='RIFF' && b.toString('ascii',8,12)==='WEBP'],
+  'image/gif': ['gif', b => ['GIF87a','GIF89a'].includes(b.toString('ascii',0,6))],
+  'audio/mpeg': ['mp3', b => b.toString('ascii',0,3)==='ID3' || (b[0]===0xff && (b[1]&0xe0)===0xe0)],
+  'audio/wav': ['wav', b => b.toString('ascii',0,4)==='RIFF' && b.toString('ascii',8,12)==='WAVE'],
+  'audio/ogg': ['ogg', b => b.toString('ascii',0,4)==='OggS'],
+  'audio/mp4': ['m4a', b => b.toString('ascii',4,8)==='ftyp'],
+  'audio/webm': ['webm', b => b.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]))],
+  'video/mp4': ['mp4', b => b.toString('ascii',4,8)==='ftyp'],
+  'video/webm': ['webm', b => b.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]))],
+  'video/quicktime': ['mov', b => b.toString('ascii',4,8)==='ftyp']
+};
+app.use('/api/assets', rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false}));
+app.get('/api/assets',auth,async(req,res)=>{
+  const r=await pool.query('SELECT id,name,mime_type AS "mimeType",size_bytes AS "sizeBytes",created_at AS "createdAt" FROM ce_assets WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 500',[req.user.id]);
+  res.json({ok:true,items:r.rows});
+});
+app.post('/api/assets',auth,async(req,res)=>{
+  const name=path.basename(String(req.body?.name||'asset').replace(/[\\/\\\\]/g,'_')).slice(0,120)||'asset';
+  const mime=String(req.body?.mimeType||'').toLowerCase();
+  const encoded=String(req.body?.dataBase64||'');
+  const type=ASSET_TYPES[mime];
+  if(!type)return res.status(415).json({ok:false,error:'This media type is not supported. Upload PNG, JPEG, WebP, GIF, MP3, WAV, OGG, M4A, MP4, MOV or WebM.'});
+  if(!encoded||encoded.length>Math.ceil(ASSET_LIMIT_BYTES*4/3)+8||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({ok:false,error:'The media upload is invalid.'});
+  const bytes=Buffer.from(encoded,'base64');
+  if(!bytes.length||bytes.length>ASSET_LIMIT_BYTES)return res.status(413).json({ok:false,error:'Choose a media file no larger than 8 MB.'});
+  if(!type[1](bytes))return res.status(415).json({ok:false,error:'The file content does not match its declared media type.'});
+  const id=randomUUID(),ownerDir=path.join(privateMediaDir,req.user.id),filename=id+'.'+type[0],diskPath=path.join(ownerDir,filename);
+  try{
+    await mkdir(ownerDir,{recursive:true});
+    await writeFile(diskPath,bytes,{flag:'wx',mode:0o600});
+    const r=await pool.query('INSERT INTO ce_assets(id,owner_id,name,mime_type,size_bytes,storage_key) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,mime_type AS "mimeType",size_bytes AS "sizeBytes",created_at AS "createdAt"',[id,req.user.id,name,mime,bytes.length,filename]);
+    res.status(201).json({ok:true,asset:{...r.rows[0],fileUrl:'/api/assets/'+id+'/file'}});
+  }catch(e){
+    await import('node:fs/promises').then(fs=>fs.unlink(diskPath).catch(()=>{}));
+    console.error('Asset upload failed',e);
+    res.status(500).json({ok:false,error:'Could not save this media asset.'});
+  }
+});
+app.get('/api/assets/:id/file',auth,async(req,res)=>{
+  const r=await pool.query('SELECT name,mime_type AS "mimeType",storage_key AS "storageKey" FROM ce_assets WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);
+  if(!r.rowCount)return res.status(404).json({ok:false,error:'Media asset not found.'});
+  const filePath=path.join(privateMediaDir,req.user.id,r.rows[0].storageKey);
+  res.setHeader('Content-Type',r.rows[0].mimeType);
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Content-Disposition','inline; filename="'+r.rows[0].name.replace(/["\\\\\\r\\n]/g,'_')+'"');
+  res.sendFile(filePath,err=>{if(err&&!res.headersSent)res.status(err.statusCode===404?404:500).json({ok:false,error:'Media file could not be read.'});});
+});
+app.delete('/api/assets/:id',auth,async(req,res)=>{
+  const r=await pool.query('DELETE FROM ce_assets WHERE id=$1 AND owner_id=$2 RETURNING storage_key AS "storageKey"',[req.params.id,req.user.id]);
+  if(!r.rowCount)return res.status(404).json({ok:false,error:'Media asset not found.'});
+  await import('node:fs/promises').then(fs=>fs.unlink(path.join(privateMediaDir,req.user.id,r.rows[0].storageKey)).catch(e=>{if(e.code!=='ENOENT')throw e;}));
+  res.json({ok:true});
+});
+
 app.get('/api/jobs',auth,async(req,res)=>{const r=await pool.query('SELECT id,kind,status,input_data AS input,output_data AS output,created_at AS "createdAt" FROM ce_jobs WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.id]);res.json({ok:true,items:r.rows});});
 app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1'); res.json({ok:true,name:'Creative Engine API',version:'1.0.0',database:'connected'}); } catch { res.status(503).json({ok:false,database:'unavailable'}); } });
 app.post('/api/auth/register', async (req,res) => {
