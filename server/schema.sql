@@ -54,3 +54,15 @@ CREATE TABLE IF NOT EXISTS ce_team_projects (
  created_by UUID NOT NULL REFERENCES ce_users(id), updated_by UUID NOT NULL REFERENCES ce_users(id),
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS ce_assets (
+ id UUID PRIMARY KEY,
+ owner_id UUID NOT NULL REFERENCES ce_users(id) ON DELETE CASCADE,
+ name TEXT NOT NULL,
+ mime_type TEXT NOT NULL,
+ size_bytes BIGINT NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 8388608),
+ storage_key TEXT NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ UNIQUE(owner_id,storage_key)
+);
+CREATE INDEX IF NOT EXISTS ce_assets_owner_created_idx ON ce_assets(owner_id,created_at DESC);
