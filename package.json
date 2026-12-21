@@ -24,7 +24,8 @@
     "lucide-react": "^0.469.0",
     "pg": "^8.13.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@huggingface/inference": "^4.0.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
