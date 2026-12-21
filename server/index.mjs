@@ -75,8 +75,56 @@ app.get('/api/providers/health',auth,async(_req,res)=>{
 });
 
 app.get('/api/projects',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes" FROM ce_projects WHERE owner_id=$1 ORDER BY updated_at DESC',[req.user.id]);res.json({ok:true,items:r.rows});});
-app.post('/api/projects',auth,async(req,res)=>{const name=String(req.body?.name||'Untitled project').trim().slice(0,120),raw=typeof req.body?.projectData==='string'?req.body.projectData:JSON.stringify(req.body?.data||{});if(raw.length>4500000)return res.status(413).json({ok:false,error:'Project exceeds the 4.5 MB cloud-save limit.'});let data;try{data=JSON.parse(raw);}catch{return res.status(400).json({ok:false,error:'Project data is not valid JSON.'});}const projectId=String(req.body?.projectId||'');const expected=String(req.body?.expectedUpdatedAt||'');if(projectId){const prior=await pool.query('SELECT updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2',[projectId,req.user.id]);if(!prior.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});if(!expected||new Date(prior.rows[0].updatedAt).getTime()!==new Date(expected).getTime())return res.status(409).json({ok:false,error:'A newer save exists. Reopen the latest project before updating.'});const updated=await pool.query('UPDATE ce_projects SET name=$1,project_data=$2,updated_at=NOW() WHERE id=$3 AND owner_id=$4 RETURNING id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes"',[name,data,projectId,req.user.id]);return res.json({ok:true,...updated.rows[0],historySaved:false,cleanupPending:false});}const id=randomUUID();const created=await pool.query('INSERT INTO ce_projects(id,owner_id,name,project_data) VALUES($1,$2,$3,$4) RETURNING id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes"',[id,req.user.id,name,data]);res.status(201).json({ok:true,...created.rows[0],historySaved:false,cleanupPending:false});});
-app.get('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,project_data,updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true,id:r.rows[0].id,name:r.rows[0].name,updatedAt:r.rows[0].updatedAt,projectData:JSON.stringify(r.rows[0].project_data)});});
+
+app.post('/api/projects',auth,async(req,res)=>{
+  const name=String(req.body?.name||'Untitled project').trim().slice(0,120);
+  const raw=typeof req.body?.projectData==='string'?req.body.projectData:JSON.stringify(req.body?.data||{});
+  if(raw.length>4500000)return res.status(413).json({ok:false,error:'Project exceeds the 4.5 MB cloud-save limit.'});
+  let data;try{data=JSON.parse(raw);}catch{return res.status(400).json({ok:false,error:'Project data is not valid JSON.'});}
+  const projectId=String(req.body?.projectId||''),expected=String(req.body?.expectedUpdatedAt||'');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    if(projectId){
+      const prior=await client.query('SELECT id,name,project_data,updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[projectId,req.user.id]);
+      if(!prior.rowCount){await client.query('ROLLBACK');return res.status(404).json({ok:false,error:'Project not found.'});}
+      if(!expected||new Date(prior.rows[0].updatedAt).getTime()!==new Date(expected).getTime()){await client.query('ROLLBACK');return res.status(409).json({ok:false,error:'A newer save exists. Reopen the latest project before updating.'});}
+      const snapshotId=randomUUID();
+      await client.query('INSERT INTO ce_project_versions(id,project_id,owner_id,name,project_data,reason) VALUES($1,$2,$3,$4,$5,$6)',[snapshotId,projectId,req.user.id,prior.rows[0].name,prior.rows[0].project_data,'save']);
+      const updated=await client.query('UPDATE ce_projects SET name=$1,project_data=$2,updated_at=NOW() WHERE id=$3 AND owner_id=$4 RETURNING id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes"',[name,data,projectId,req.user.id]);
+      await client.query('DELETE FROM ce_project_versions WHERE project_id=$1 AND owner_id=$2 AND id NOT IN (SELECT id FROM ce_project_versions WHERE project_id=$1 AND owner_id=$2 ORDER BY created_at DESC LIMIT 10)',[projectId,req.user.id]);
+      await client.query('COMMIT');
+      return res.json({ok:true,...updated.rows[0],historySaved:true,cleanupPending:false});
+    }
+    const id=randomUUID();
+    const created=await client.query('INSERT INTO ce_projects(id,owner_id,name,project_data) VALUES($1,$2,$3,$4) RETURNING id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes"',[id,req.user.id,name,data]);
+    await client.query('COMMIT');
+    res.status(201).json({ok:true,...created.rows[0],historySaved:true,cleanupPending:false});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Project save failed',e);res.status(500).json({ok:false,error:'Could not save this project.'});}
+  finally{client.release();}
+});
+app.get('/api/projects/:id/versions',auth,async(req,res)=>{
+  const owner=await pool.query('SELECT id FROM ce_projects WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);
+  if(!owner.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});
+  const result=await pool.query('SELECT id,name,created_at AS "createdAt",octet_length(project_data::text) AS "sizeBytes",reason,true AS available FROM ce_project_versions WHERE project_id=$1 AND owner_id=$2 ORDER BY created_at DESC LIMIT 10',[req.params.id,req.user.id]);
+  res.json({ok:true,items:result.rows});
+});
+app.post('/api/projects/:id/versions/:versionId/restore',auth,async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const current=await client.query('SELECT id,name,project_data FROM ce_projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,req.user.id]);
+    if(!current.rowCount){await client.query('ROLLBACK');return res.status(404).json({ok:false,error:'Project not found.'});}
+    const version=await client.query('SELECT id,name,project_data FROM ce_project_versions WHERE id=$1 AND project_id=$2 AND owner_id=$3',[req.params.versionId,req.params.id,req.user.id]);
+    if(!version.rowCount){await client.query('ROLLBACK');return res.status(404).json({ok:false,error:'This recovery version is unavailable.'});}
+    await client.query('INSERT INTO ce_project_versions(id,project_id,owner_id,name,project_data,reason) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),req.params.id,req.user.id,current.rows[0].name,current.rows[0].project_data,'restore']);
+    await client.query('UPDATE ce_projects SET name=$1,project_data=$2,updated_at=NOW() WHERE id=$3 AND owner_id=$4',[version.rows[0].name,version.rows[0].project_data,req.params.id,req.user.id]);
+    await client.query('DELETE FROM ce_project_versions WHERE project_id=$1 AND owner_id=$2 AND id NOT IN (SELECT id FROM ce_project_versions WHERE project_id=$1 AND owner_id=$2 ORDER BY created_at DESC LIMIT 10)',[req.params.id,req.user.id]);
+    await client.query('COMMIT');
+    res.json({ok:true,historySaved:true,cleanupPending:false});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Project restore failed',e);res.status(500).json({ok:false,error:'Could not restore this project version.'});}
+  finally{client.release();}
+});
 app.delete('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('DELETE FROM ce_projects WHERE id=$1 AND owner_id=$2 RETURNING id',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true});});
 
 
