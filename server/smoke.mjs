@@ -14,6 +14,7 @@ const suffix = crypto.randomUUID().slice(0, 8);
 const password = 'CreativeEngineSmoke!2026';
 const firstEmail = 'ce-smoke-' + suffix + '@example.test';
 const secondEmail = 'ce-invite-' + suffix + '@example.test';
+const outsiderEmail = 'ce-outsider-' + suffix + '@example.test';
 
 const health = await call('/api/health');
 assert(health.data.ok && health.data.database === 'connected', 'Health/database check failed.');
@@ -55,6 +56,18 @@ assert(memberCookie, 'Second account registration failed.');
 await call('/api/team/join', { method: 'POST', cookie: memberCookie, body: { code: inviteCode } });
 const members = await call('/api/team', { cookie: ownerCookie });
 assert(members.data.members?.length === 2, 'Team invitation acceptance failed.');
+const sharedProjectId = members.data.projects?.[0]?.id;
+assert(sharedProjectId, 'Workspace project was not returned to its members.');
+const outsider = await call('/api/auth/register', { method: 'POST', body: { email: outsiderEmail, password, displayName: 'Smoke Outsider' } });
+const outsiderCookie = outsider.response.headers.get('set-cookie')?.split(';')[0];
+assert(outsiderCookie, 'Outsider account registration failed.');
+const outsiderTeam = await call('/api/team', { cookie: outsiderCookie });
+assert(outsiderTeam.data.role?.role === 'owner', 'A new account did not receive its own workspace.');
+assert(outsiderTeam.data.members?.length === 1 && outsiderTeam.data.projects?.length === 0, 'Workspace data leaked between unrelated accounts.');
+const crossWorkspaceUpdate = await fetch(base + '/api/team/projects/' + sharedProjectId, { method:'PUT', headers:{'Content-Type':'application/json',Cookie:outsiderCookie}, body:JSON.stringify({status:'Complete',expectedUpdatedAt:new Date().toISOString()}) });
+assert(crossWorkspaceUpdate.status===404, 'An unrelated workspace must not update another workspace project.');
+const crossWorkspaceDelete = await fetch(base + '/api/team/projects/' + sharedProjectId, { method:'DELETE', headers:{Cookie:outsiderCookie} });
+assert(crossWorkspaceDelete.status===404, 'An unrelated workspace must not delete another workspace project.');
 
 
 
@@ -78,4 +91,4 @@ assert(paymentAttempt.status === 503, 'Payment initialization must remain disabl
 const unsafeDocs = await fetch(base + '/api/providers/learn', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ownerCookie }, body: JSON.stringify({ providerName: 'test', docsUrl: 'http://127.0.0.1/' }) });
 assert(unsafeDocs.status === 400, 'Provider learner must reject non-HTTPS/private-network URLs.');
 
-console.log('Independent API smoke tests passed: health, registration/session, project save/history/restore, export idempotency, private media upload/authorization/deletion, team project and invitation join.');
+console.log('Independent API smoke tests passed: health, registration/session, project save/history/restore, export idempotency, private media upload/authorization/deletion, workspace-isolated team projects, invitation join and cross-workspace access denial.');
