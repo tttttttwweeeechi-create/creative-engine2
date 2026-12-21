@@ -17,6 +17,7 @@ export default defineConfig({
     },
   },
   build: {
+    minify: false,
     outDir: process.env.APPDEPLOY_VITE_OUT_DIR || 'dist',
     sourcemap:
       process.env.APPDEPLOY_VITE_SOURCEMAP === 'hidden' ? 'hidden' : false,
