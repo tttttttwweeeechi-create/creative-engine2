@@ -125,6 +125,77 @@ app.post('/api/auth/logout',(_req,res)=>{res.setHeader('Set-Cookie','ce_session=
 app.get('/api/auth/me',auth,(req,res)=>res.json({ok:true,user:safeUser(req.user)}));
 app.use('/api/auth', createAuthEmailRouter({pool,auth}));
 
+function googleRedirect(res,reason) {
+  const base=(process.env.APP_PUBLIC_URL||'http://localhost:3000').replace(/\/$/,'');
+  const target=new URL('/',base);
+  target.searchParams.set('authError',reason);
+  return res.redirect(target.toString());
+}
+function googleRedirectUri() {
+  return process.env.GOOGLE_REDIRECT_URI || (process.env.APP_PUBLIC_URL||'http://localhost:3000').replace(/\/$/,'')+'/api/auth/google/callback';
+}
+app.get('/api/auth/google', (req,res) => {
+  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET) return googleRedirect(res,'google_not_configured');
+  const state=randomUUID()+randomUUID();
+  const signed=jwt.sign({purpose:'google_oauth',state},jwtSecret,{expiresIn:'10m',issuer:'creative-engine-2'});
+  res.setHeader('Set-Cookie','ce_google_state='+encodeURIComponent(signed)+'; Path=/api/auth/google/callback; HttpOnly; SameSite=Lax; Max-Age=600'+(process.env.NODE_ENV==='production'?'; Secure':''));
+  const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.searchParams.set('client_id',process.env.GOOGLE_CLIENT_ID);
+  url.searchParams.set('redirect_uri',googleRedirectUri());
+  url.searchParams.set('response_type','code');
+  url.searchParams.set('scope','openid email profile');
+  url.searchParams.set('state',state);
+  url.searchParams.set('prompt','select_account');
+  res.redirect(url.toString());
+});
+app.get('/api/auth/google/callback', async (req,res) => {
+  const raw=req.headers.cookie||'';
+  const stateCookie=raw.split(';').map(value=>value.trim()).find(value=>value.startsWith('ce_google_state='));
+  const signedState=stateCookie?decodeURIComponent(stateCookie.slice('ce_google_state='.length)):'';
+  res.setHeader('Set-Cookie','ce_google_state=; Path=/api/auth/google/callback; HttpOnly; SameSite=Lax; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));
+  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!req.query.code||!req.query.state||!signedState) return googleRedirect(res,'google_failed');
+  try {
+    const statePayload=jwt.verify(signedState,jwtSecret,{issuer:'creative-engine-2'});
+    if(statePayload.purpose!=='google_oauth'||statePayload.state!==String(req.query.state)) return googleRedirect(res,'google_failed');
+    const tokenResponse=await fetch('https://oauth2.googleapis.com/token',{
+      method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({
+        code:String(req.query.code),
+        client_id:process.env.GOOGLE_CLIENT_ID,
+        client_secret:process.env.GOOGLE_CLIENT_SECRET,
+        redirect_uri:googleRedirectUri(),
+        grant_type:'authorization_code'
+      }),
+      signal:AbortSignal.timeout(15000)
+    });
+    const tokenData=await tokenResponse.json();
+    if(!tokenResponse.ok||!tokenData.access_token) return googleRedirect(res,'google_failed');
+    const profileResponse=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{
+      headers:{Authorization:'Bearer '+tokenData.access_token},
+      signal:AbortSignal.timeout(10000)
+    });
+    const profile=await profileResponse.json();
+    if(!profileResponse.ok||!profile.email||profile.email_verified!==true) return googleRedirect(res,'google_failed');
+    const email=String(profile.email).trim().toLowerCase();
+    let userResult=await pool.query('SELECT id,email,display_name AS "displayName",token_version,email_verified_at AS "emailVerifiedAt" FROM ce_users WHERE email=$1',[email]);
+    if(userResult.rowCount){
+      await pool.query('UPDATE ce_users SET email_verified_at=COALESCE(email_verified_at,NOW()) WHERE id=$1',[userResult.rows[0].id]);
+      userResult=await pool.query('SELECT id,email,display_name AS "displayName",token_version,email_verified_at AS "emailVerifiedAt" FROM ce_users WHERE id=$1',[userResult.rows[0].id]);
+    } else {
+      const randomPassword=await bcrypt.hash(randomUUID()+randomUUID(),12);
+      const displayName=String(profile.name||email.split('@')[0]).slice(0,80);
+      userResult=await pool.query('INSERT INTO ce_users(id,email,password_hash,display_name,email_verified_at) VALUES($1,$2,$3,$4,NOW()) RETURNING id,email,display_name AS "displayName",token_version,email_verified_at AS "emailVerifiedAt"',[randomUUID(),email,randomPassword,displayName]);
+    }
+    setSession(res,userResult.rows[0]);
+    const base=(process.env.APP_PUBLIC_URL||'http://localhost:3000').replace(/\/$/,'');
+    res.redirect(base+'/');
+  } catch(error) {
+    console.error('Google sign-in failed:',error instanceof Error?error.message:'unknown error');
+    googleRedirect(res,'google_failed');
+  }
+});
+
 app.get('/api/providers/status',auth,(_req,res)=>{
   const groups=[
     {category:'Video generation',providers:[{id:'runway',name:'Runway',configured:!!process.env.RUNWAY_API_KEY,adapterReady:true}]},
