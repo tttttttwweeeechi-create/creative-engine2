@@ -22,7 +22,7 @@ Offline mode is intentionally limited: the editor shell and previously loaded st
 4. In one terminal run `npm run api:dev`.
 5. In another terminal run `npm run dev`.
 
-For production, run `npm run build` then `npm run start`. The server serves the frontend and API from one origin. Set `MEDIA_DIR` to persistent storage on the host and `APP_PUBLIC_URL` to the public app URL for shareable team invitations.
+For production, run `npm run build` then `npm run start`. The server serves the frontend and API from one origin. Set `MEDIA_DIR` and `PRIVATE_MEDIA_DIR` to separate persistent storage locations on the host and `APP_PUBLIC_URL` to the public app URL for shareable team invitations.
 
 ## Provider configuration
 
@@ -39,6 +39,7 @@ Never commit `.env` or paste secrets into chat. Add credentials only through the
 The independent branch currently includes:
 - Email/password accounts with signed HTTP-only sessions.
 - PostgreSQL cloud projects, optimistic save-conflict checks, 10 recovery versions and restore.
+- Authenticated private media library API for image, audio and video uploads (8 MB per file), listing, download and deletion. Files are stored outside the public `/media` directory and are owner-scoped.
 - Shared team board, role-based invitations and shareable invite links (automatic invitation email is not connected).
 - Export usage tracking and idempotent reserve/complete/release endpoints; in-app billing remains disabled.
 - AI production plans, storyboards, caption drafts, 3D scene specifications, editor command proposals and a safe official-documentation learner.
@@ -46,7 +47,7 @@ The independent branch currently includes:
 - Image generation, Runway text/image-to-video task handling and ElevenLabs voices/audio/music/transcription.
 - Local editor autosave and local export remain independent of cloud sign-in.
 
-Still to migrate and verify: full media asset management, account email verification/password recovery, Google OAuth, and complete end-to-end browser tests. Video multi-track export and provider-generated assets need real-account integration tests.
+Still to complete and verify: connect the private media library to the editor's asset-panel UI, account email verification/password recovery, Google OAuth, full end-to-end browser tests, and real-device PWA installation. Native APK/desktop installers are not yet packaged. Video multi-track export and provider-generated assets need real-account integration tests.
 
 CI currently verifies Node server syntax, the Vite production build, and that the frontend no longer imports the AppDeploy client. Passing CI does not prove live provider credentials, database provisioning or deployed app behavior.
 
