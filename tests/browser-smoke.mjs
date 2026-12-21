@@ -240,8 +240,29 @@ try {
 
 
 
+  const mobileContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const mobilePage = await mobileContext.newPage();
+  const mobilePageErrors = [];
+  mobilePage.on('pageerror', error => mobilePageErrors.push(error.message));
+  const mobileResponse = await mobilePage.goto(base + '/', { waitUntil: 'networkidle' });
+  assert.ok(mobileResponse?.ok(), 'The mobile layout should load successfully.');
+  await mobilePage.locator('#root > *').first().waitFor({ timeout: 15000 });
+  const mobileLayout = await mobilePage.evaluate(() => ({
+    viewportWidth: window.innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    editorRendered: Boolean(document.querySelector('#root > *')),
+  }));
+  assert.ok(mobileLayout.editorRendered, 'The editor should render in mobile emulation.');
+  assert.ok(mobileLayout.documentWidth <= mobileLayout.viewportWidth + 2, 'The mobile page should not create horizontal document overflow.');
+  assert.deepEqual(mobilePageErrors, [], 'The mobile layout should not throw uncaught browser errors.');
+  await mobileContext.close();
+
   assert.deepEqual(pageErrors, [], 'The app should not throw uncaught browser errors during online, offline, or account flows.');
-  process.stdout.write('Browser smoke tests passed: app render, API/database, PWA offline shell, account registration/login, Google OAuth fallback, image-only preview/export, imported-video playback/export, and cancellation without partial downloads.\n');
+  process.stdout.write('Browser smoke tests passed: app render, API/database, PWA offline shell, account registration/login, Google OAuth fallback, image-only preview/export, imported-video playback/export, cancellation without partial downloads, and mobile viewport rendering.\n');
 } finally {
   await context.setOffline(false).catch(() => {});
   await browser.close();
