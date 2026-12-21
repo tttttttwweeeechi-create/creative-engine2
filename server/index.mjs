@@ -363,8 +363,8 @@ async function elevenAudio(req,res,kind){
   const prompt=String(req.body?.text||req.body?.prompt||'').trim().slice(0,5000);if(!prompt)return res.status(400).json({ok:false,error:'A description or text is required.'});
   let url,body;
   if(kind==='speech'){const voice=String(req.body?.voiceId||'');if(!/^[A-Za-z0-9_-]{2,80}$/.test(voice))return res.status(400).json({ok:false,error:'A valid voice ID is required.'});url='https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent(voice)+'?output_format=mp3_44100_128';body={text:prompt,model_id:'eleven_multilingual_v2'};}
-  else if(kind==='sound'){url='https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';body={text:prompt,duration_seconds:Math.min(22,Math.max(0.5,Number(req.body?.durationSeconds||5)))};}
-  else {url='https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128';body={prompt,music_length_ms:Math.min(180000,Math.max(10000,Number(req.body?.durationSeconds||30)*1000))};}
+  else if(kind==='sound'){url='https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';body={text:prompt,duration_seconds:Math.min(22,Math.max(0.5,Number(req.body?.durationSeconds||5))),model_id:'eleven_text_to_sound_v3'};}
+  else {url='https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128';body={prompt,music_length_ms:Math.min(120000,Math.max(3000,Number(req.body?.durationSeconds||30)*1000)),model_id:'music_v2_5',force_instrumental:req.body?.instrumental!==false};}
   const r=await fetch(url,{method:'POST',headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY,'Content-Type':'application/json',Accept:'audio/mpeg'},body:JSON.stringify(body),signal:AbortSignal.timeout(120000)});if(!r.ok)return res.status(502).json({ok:false,error:'ElevenLabs returned HTTP '+r.status+'.'});const bytes=Buffer.from(await r.arrayBuffer());await mkdir(mediaDir,{recursive:true});const filename='ce-'+randomUUID()+'.mp3';await writeFile(path.join(mediaDir,filename),bytes,{flag:'wx'});res.json({ok:true,audioUrl:'/media/'+filename,filename,provider:'ElevenLabs',jobId:randomUUID()});
 }
 app.post('/api/providers/elevenlabs/speech',auth,(req,res)=>elevenAudio(req,res,'speech'));
