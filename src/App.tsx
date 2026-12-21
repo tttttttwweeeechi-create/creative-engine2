@@ -797,7 +797,8 @@ export default function App() {
     if (!accountUser) return;
     setCloudProjectsLoading(true);
     setCloudProjectError('');
-    try {      const response = await api.get('/api/projects');
+    try {
+      const response = await api.get('/api/projects');
       const data = response.data as { items?: Array<{ id: string; name: string; updatedAt: string; sizeBytes: number }> };
       setCloudProjects(Array.isArray(data.items) ? data.items : []);
     } catch (err) {
@@ -1596,6 +1597,7 @@ export default function App() {
     v.volume = graph ? 1 : activeVolume;
     if (graph) graph.gain.gain.value = activeVolume;
   }, [current?.id, current?.volume, clipVolume]);
+
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = speed;
@@ -2396,6 +2398,7 @@ export default function App() {
       ctx.restore();
     }
   };
+
   const exportVideo = async () => {
     if (exporting || exportInFlightRef.current) return;
     if (exportFormat === 'mp4' && !mp4Mime) {
@@ -2527,6 +2530,7 @@ export default function App() {
     let mixDestination: MediaStreamAudioDestinationNode | null = null;
     const connectedGains: GainNode[] = [];
     const mediaById = new Map<string, HTMLVideoElement>();
+      const activeExportClips = new Set<string>();
     let recorder: MediaRecorder | null = null;
     let recorderDone: Promise<Blob> | null = null;
 
@@ -2585,18 +2589,27 @@ export default function App() {
           media.load();
         }));
         if (exportStopRef.current) throw new Error('EXPORT_CANCELLED');
-        if (clip.start > 0.02) {
+        if (!Number.isFinite(media.duration) || media.videoWidth <= 0 || media.videoHeight <= 0) {
+          throw new Error('A source video has no readable picture stream. Re-export it as MP4 (H.264 video + AAC audio) or WebM (VP9/VP8 video + Opus audio), then import it again.');
+        }
+        if (Math.abs(media.currentTime - clip.start) > 0.02) {
           await awaitOrCancel(new Promise<void>((resolve, reject) => {
-            const timer = window.setTimeout(() => reject(new Error('A source clip could not seek to its edit point.')), 8000);
+            const timer = window.setTimeout(() => reject(new Error('A source clip could not seek to its edit point. Try an H.264 MP4 or VP9 WebM copy.')), 12000);
             media.onseeked = () => {
               window.clearTimeout(timer);
               media.onseeked = null;
               resolve();
             };
+            media.onerror = () => {
+              window.clearTimeout(timer);
+              media.onerror = null;
+              reject(new Error('This video codec could not be decoded by the browser. Try H.264 MP4 or VP9 WebM.'));
+            };
             media.currentTime = clip.start;
           }));
           if (exportStopRef.current) throw new Error('EXPORT_CANCELLED');
         }
+        media.playbackRate = exportSpeed;
         addToMix(media, clip.volume ?? clipVolume);
       }
 
@@ -2658,7 +2671,7 @@ export default function App() {
         if (sound) sound.pause();
       });
 
-      recorder.start(250);
+      recorder.start(1000);
       const startedAt = performance.now();
       let lastProgressAt = 0;
       const lastVisualFrame = document.createElement('canvas');
@@ -2684,17 +2697,17 @@ export default function App() {
             const clipStart = clip.timelineStart || 0;
             const elapsed = timelineTime - clipStart;
             const clipTimelineDuration = Math.max(0, clip.end - clip.start) / exportSpeed;
-            if (elapsed >= 0 && elapsed < clipTimelineDuration) {
+            const active = elapsed >= 0 && elapsed < clipTimelineDuration;
+            const wasActive = activeExportClips.has(clip.id);
+            if (active && !wasActive) {
               const targetTime = Math.min(clip.end, clip.start + elapsed * exportSpeed);
-              if (Math.abs(media.currentTime - targetTime) > 0.28) {
-                try { media.currentTime = targetTime; } catch {}
-              }
-              if (media.paused) media.play().catch(() => {});
-            } else {
-              if (!media.paused) media.pause();
-              if (elapsed < 0 && Math.abs(media.currentTime - clip.start) > 0.08) {
-                try { media.currentTime = clip.start; } catch {}
-              }
+              try { media.currentTime = targetTime; } catch {}
+              media.playbackRate = exportSpeed;
+              media.play().catch(() => {});
+              activeExportClips.add(clip.id);
+            } else if (!active && wasActive) {
+              media.pause();
+              activeExportClips.delete(clip.id);
             }
           });
 
@@ -3194,7 +3207,8 @@ export default function App() {
           className="home-search"
           aria-label="Search tools"
           onClick={() => {
-            setSearchOpen(v => !v);            setHomeSearch('');
+            setSearchOpen(v => !v);
+            setHomeSearch('');
           }}
         >
           <Search size={27} />
@@ -3993,7 +4007,8 @@ export default function App() {
                   href="https://mixkit.co/free-sound-effects/"
                   target="_blank"
                   rel="noreferrer"
-                >                  Browse Mixkit sound effects ↗
+                >
+                  Browse Mixkit sound effects ↗
                 </a>
                 <a
                   href="https://youtube.com/audiolibrary"
@@ -4792,7 +4807,8 @@ export default function App() {
                 <div className="property-row">
                   <span>Start</span>
                   <strong>{fmt(current.start)}</strong>
-                </div>                <div className="property-row">
+                </div>
+                <div className="property-row">
                   <span>End</span>
                   <strong>{fmt(current.end)}</strong>
                 </div>
