@@ -35,3 +35,22 @@ CREATE TABLE IF NOT EXISTS ce_export_receipts (
  id TEXT PRIMARY KEY, owner_id UUID NOT NULL REFERENCES ce_users(id) ON DELETE CASCADE,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS ce_team_members (
+ user_id UUID PRIMARY KEY REFERENCES ce_users(id) ON DELETE CASCADE,
+ role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner','admin','member')),
+ invited_by UUID REFERENCES ce_users(id) ON DELETE SET NULL,
+ joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS ce_team_invites (
+ id UUID PRIMARY KEY, email TEXT NOT NULL, invite_code TEXT NOT NULL UNIQUE,
+ invited_by UUID NOT NULL REFERENCES ce_users(id) ON DELETE CASCADE,
+ expires_at TIMESTAMPTZ NOT NULL, accepted_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS ce_team_projects (
+ id UUID PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'Planning' CHECK (status IN ('Planning','In progress','Review','Complete')),
+ created_by UUID NOT NULL REFERENCES ce_users(id), updated_by UUID NOT NULL REFERENCES ce_users(id),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
