@@ -55,8 +55,8 @@ try {
     const cache = await caches.open('creative-engine-shell-v1');
     return (await cache.keys()).map(request => new URL(request.url).pathname);
   });
-  assert.ok(cachedAssets.some(path => /\\.js$/.test(path)), 'The offline cache should contain the app JavaScript bundle: ' + JSON.stringify(cachedAssets));
-  assert.ok(cachedAssets.some(path => /\\.css$/.test(path)), 'The offline cache should contain the app stylesheet: ' + JSON.stringify(cachedAssets));
+  assert.ok(cachedAssets.some(path => /\.js$/.test(path)), 'The offline cache should contain the app JavaScript bundle: ' + JSON.stringify(cachedAssets));
+  assert.ok(cachedAssets.some(path => /\.css$/.test(path)), 'The offline cache should contain the app stylesheet: ' + JSON.stringify(cachedAssets));
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
