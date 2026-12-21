@@ -9,6 +9,20 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: creative_engine
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d creative_engine"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,3 +32,18 @@ jobs:
       - run: npm run api:check
       - run: npm run build
       - run: '! grep -R "@appdeploy/client" src'
+      - name: Start independent API
+        run: |
+          DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/creative_engine JWT_SECRET=ci-only-secret-that-is-longer-than-thirty-two-characters NODE_ENV=test APP_PUBLIC_URL=http://127.0.0.1:3000 PORT=3000 npm run api:start > /tmp/ce-api.log 2>&1 &
+          echo $! > /tmp/ce-api.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/ce-api.log
+          exit 1
+      - name: Run database and API smoke tests
+        run: npm run api:smoke
+      - name: Stop independent API
+        if: always()
+        run: if [ -f /tmp/ce-api.pid ]; then kill "$(cat /tmp/ce-api.pid)" || true; fi
