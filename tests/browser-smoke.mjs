@@ -122,11 +122,28 @@ try {
     mimeType: 'image/png',
     buffer: Buffer.from(generatedImage, 'base64'),
   });
-  await page.waitForFunction(() =>
-    Array.from(document.querySelectorAll('img.photo-export-source')).some(image => image.complete && image.naturalWidth > 0),
-    undefined,
-    { timeout: 15000 }
-  );
+  try {
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll('img.photo-export-source')).some(image => image.complete && image.naturalWidth > 0),
+      undefined,
+      { timeout: 15000 }
+    );
+  } catch {
+    const diagnostics = await page.evaluate(() => ({
+      body: document.body.innerText.slice(0, 1800),
+      photos: Array.from(document.querySelectorAll('img.photo-export-source')).map(image => ({
+        src: image.getAttribute('src'),
+        complete: image.complete,
+        naturalWidth: image.naturalWidth,
+        naturalHeight: image.naturalHeight,
+      })),
+      fileInputs: Array.from(document.querySelectorAll('input[type="file"]')).map(input => ({
+        accept: input.getAttribute('accept'),
+        files: Array.from(input.files || []).map(file => ({name:file.name,size:file.size,type:file.type})),
+      })),
+    }));
+    throw new Error('Imported test image did not become available to the export renderer. Diagnostics: ' + JSON.stringify({ diagnostics, pageErrors, consoleErrors, failedRequests }));
+  }
   await page.locator('button.export-btn').first().click();
   const exportDialog = page.getByRole('dialog', { name: 'Export settings' });
   await exportDialog.waitFor();
