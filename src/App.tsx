@@ -977,6 +977,8 @@ export default function App() {
     }
   };
 
+  const [tab, setTab] = useState<ToolTab>('media');
+
   const addCloudAssetToProject = async (asset: {id:string;name:string;mimeType:string;fileUrl:string}) => {
     try {
       const response = await fetch(asset.fileUrl,{credentials:'include'});
@@ -1167,7 +1169,7 @@ export default function App() {
   const [selected, setSelected] = useState(0);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [tab, setTab] = useState<ToolTab>('media');
+
   const [title, setTitle] = useState('Your title goes here');
   const [titleEnabled, setTitleEnabled] = useState(false);
   const [titleSize, setTitleSize] = useState(46);
