@@ -42,7 +42,7 @@ This is a local self-hosting path, not a public internet deployment. For public 
 - Video generation: `RUNWAY_API_KEY`.
 - Voice, music, sound effects and timed transcription: `ELEVENLABS_API_KEY`.
 
-For account verification and password recovery, optionally set `RESEND_API_KEY` and `EMAIL_FROM` to a sender address on a domain verified with Resend. Without these settings, accounts still work, but verification emails and password-reset emails cannot be delivered. The password-reset request intentionally returns the same message whether an email exists or not.
+For account verification and password recovery, optionally set `RESEND_API_KEY` and `EMAIL_FROM` to a sender address on a domain verified with Resend. For Google sign-in, set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI`; register the exact callback URL with Google and use HTTPS on a public deployment. Without these settings, accounts still work, but verification emails and password-reset emails cannot be delivered. The password-reset request intentionally returns the same message whether an email exists or not.
 
 Never commit `.env` or paste secrets into chat. Add credentials only through the host's encrypted environment-variable settings.
 
@@ -50,6 +50,7 @@ Never commit `.env` or paste secrets into chat. Add credentials only through the
 
 The independent branch currently includes:
 - Email/password accounts with signed HTTP-only sessions, optional Resend email verification and one-time password-reset links. Password resets invalidate existing signed-in sessions.
+- Optional Google sign-in using the server-side OAuth authorization-code flow with signed, expiring state validation.
 - PostgreSQL cloud projects, optimistic save-conflict checks, 10 recovery versions and restore.
 - Authenticated private media library API for image, audio and video uploads (8 MB per file), listing, download and deletion. Files are stored outside the public `/media` directory and are owner-scoped.
 - Isolated team workspaces, role-based invitations and shareable invite links (automatic invitation email is not connected).
@@ -59,7 +60,7 @@ The independent branch currently includes:
 - Image generation, Runway text/image-to-video task handling and ElevenLabs voices/audio/music/transcription.
 - Local editor autosave and local export remain independent of cloud sign-in.
 
-Still to complete and verify: Google OAuth, full end-to-end browser tests, real-device PWA installation, and native APK/desktop installer packaging. Workspace member lists, invitations and shared projects are now scoped to a workspace, with cross-workspace denial covered by the API smoke test. Native APK/desktop installers are not yet packaged. Video multi-track export and provider-generated assets need real-account integration tests.
+Still to complete and verify: full end-to-end browser tests, real-device PWA installation, and native APK/desktop installer packaging. Workspace member lists, invitations and shared projects are now scoped to a workspace, with cross-workspace denial covered by the API smoke test. Native APK/desktop installers are not yet packaged. Video multi-track export and provider-generated assets need real-account integration tests.
 
 CI currently verifies Node server syntax, the Vite production build, and that the frontend no longer imports the AppDeploy client. Passing CI does not prove live provider credentials, database provisioning or deployed app behavior.
 
