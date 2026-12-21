@@ -56,4 +56,12 @@ await call('/api/team/join', { method: 'POST', cookie: memberCookie, body: { cod
 const members = await call('/api/team', { cookie: ownerCookie });
 assert(members.data.members?.length === 2, 'Team invitation acceptance failed.');
 
+
+const billing = await call('/api/billing/status', { cookie: ownerCookie });
+assert(billing.data.enabled === false && billing.data.mode === 'disabled', 'Billing is not explicitly disabled.');
+const paymentAttempt = await fetch(base + '/api/billing/initialize', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ownerCookie }, body: JSON.stringify({ planId: 'creator' }) });
+assert(paymentAttempt.status === 503, 'Payment initialization must remain disabled.');
+const unsafeDocs = await fetch(base + '/api/providers/learn', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ownerCookie }, body: JSON.stringify({ providerName: 'test', docsUrl: 'http://127.0.0.1/' }) });
+assert(unsafeDocs.status === 400, 'Provider learner must reject non-HTTPS/private-network URLs.');
+
 console.log('Independent API smoke tests passed: health, registration/session, project save/history/restore, export idempotency, team project and invitation join.');
