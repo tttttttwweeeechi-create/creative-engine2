@@ -2,7 +2,20 @@ const CACHE_NAME = 'creative-engine-shell-v1';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icons/ce2-icon.svg'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(APP_SHELL);
+      const index = await cache.match('./index.html');
+      if (index) {
+        const html = await index.text();
+        const assets = Array.from(
+          html.matchAll(/(?:src|href)=["']([^"']+\\.(?:js|css)(?:\\?[^"']*)?)["']/g),
+          match => match[1]
+        );
+        if (assets.length) await cache.addAll(assets);
+      }
+    }).then(() => self.skipWaiting())
+  );
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('creative-engine-') && key !== CACHE_NAME).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
