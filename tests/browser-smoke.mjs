@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const base = (process.env.CE2_BASE_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const context = await browser.newContext();
+const page = await context.newPage();
+const pageErrors = [];
+page.on('pageerror', error => pageErrors.push(error.message));
+
+try {
+  const response = await page.goto(base + '/', { waitUntil: 'networkidle' });
+  assert.ok(response?.ok(), 'The app homepage should return a successful response.');
+  assert.equal(await page.title(), 'Creative Engine 2', 'The browser should load the Creative Engine app.');
+  await page.locator('#root > *').first().waitFor({ timeout: 15000 });
+  assert.ok(await page.locator('#root').evaluate(element => element.childElementCount > 0), 'React should render the editor into the app root.');
+
+  const health = await context.request.get(base + '/api/health');
+  assert.equal(health.status(), 200, 'The independent API should be reachable from the browser test.');
+  const healthData = await health.json();
+  assert.equal(healthData.database, 'connected', 'The browser should reach the connected database.');
+
+  const manifestResponse = await context.request.get(base + '/manifest.webmanifest');
+  assert.equal(manifestResponse.status(), 200, 'The PWA manifest should be served.');
+  const manifest = await manifestResponse.json();
+  assert.equal(manifest.name, 'Creative Engine 2');
+  assert.equal(manifest.display, 'standalone');
+
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    if (!registration.active) throw new Error('The service worker did not activate.');
+    if (!navigator.serviceWorker.controller) {
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('The app page was not claimed by its service worker.')), 10000);
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          clearTimeout(timeout);
+          resolve();
+        }, { once: true });
+      });
+    }
+  });
+  const workerUrl = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL || '');
+  assert.match(workerUrl, /service-worker\.js$/, 'The app should be controlled by its offline service worker.');
+
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
+  await page.locator('#root > *').first().waitFor({ timeout: 15000 });
+  assert.equal(await page.title(), 'Creative Engine 2', 'The cached app shell should reopen without internet access.');
+  assert.ok(await page.locator('#root').evaluate(element => element.childElementCount > 0), 'The offline app shell should render.');
+
+  assert.deepEqual(pageErrors, [], 'The app should not throw uncaught browser errors during online or offline startup.');
+  process.stdout.write('Browser smoke tests passed: app render, API/database reachability, PWA manifest, service-worker control, and offline shell.\n');
+} finally {
+  await context.setOffline(false).catch(() => {});
+  await browser.close();
+}
