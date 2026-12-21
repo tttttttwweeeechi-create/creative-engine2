@@ -26,17 +26,32 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.includes('/api/') || url.pathname.includes('/media/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).then((response) => {
-      if (response.ok) { const copy = response.clone(); caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy)); }
-      return response;
-    }).catch(async () => (await caches.match('./index.html')) || (await caches.match('./'))));
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(new URL('./index.html', self.location.href).href, response.clone());
+        }
+        return response;
+      } catch {
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match(new URL('./index.html', self.location.href).href, { ignoreVary: true }))
+          || (await cache.match(new URL('./', self.location.href).href, { ignoreVary: true }));
+      }
+    })());
     return;
   }
-  event.respondWith(caches.match(request).then((cached) => {
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(url.href, { ignoreSearch: true, ignoreVary: true });
     if (cached) return cached;
-    return fetch(request).then((response) => {
-      if (response.ok && response.type === 'basic') { const copy = response.clone(); caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)); }
+    try {
+      const response = await fetch(request);
+      if (response.ok && response.type === 'basic') await cache.put(request, response.clone());
       return response;
-    });
-  }));
+    } catch {
+      return new Response('', { status: 503, statusText: 'Offline resource not cached' });
+    }
+  })());
 });
