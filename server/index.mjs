@@ -241,6 +241,29 @@ async function runCompatibleAI(messages, maxTokens = 1800) {
   if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI provider returned no answer.');
   return answer.trim();
 }
+
+app.post('/api/providers/learn',auth,async(req,res)=>{
+  const providerName=String(req.body?.providerName||'Provider').trim().slice(0,80);
+  const docsUrl=String(req.body?.docsUrl||'').trim();
+  let parsed;
+  try{parsed=new URL(docsUrl);}catch{return res.status(400).json({ok:false,error:'Enter a valid official HTTPS documentation URL.'});}
+  const allowedHosts=['docs.dev.runwayml.com','runwayml.com','elevenlabs.io','docs.elevenlabs.io','platform.openai.com','developers.deepseek.com','api.xkiro.com','docs.xkiro.com','ai.google.dev','docs.anthropic.com'];
+  const hostAllowed=allowedHosts.some(host=>parsed.hostname===host||parsed.hostname.endsWith('.'+host));
+  if(parsed.protocol!=='https:'||!hostAllowed||parsed.username||parsed.password||parsed.port)return res.status(400).json({ok:false,error:'For safety, the API learner only reads official documentation hosts over HTTPS.'});
+  try{
+    const response=await fetch(parsed.toString(),{headers:{Accept:'text/html,text/plain,application/json'},redirect:'manual',signal:AbortSignal.timeout(15000)});
+    if(!response.ok)return res.status(502).json({ok:false,error:'Documentation page returned HTTP '+response.status+'.'});
+    const type=response.headers.get('content-type')||'';if(!/(text\/html|text\/plain|application\/json)/i.test(type))return res.status(415).json({ok:false,error:'That URL did not return readable documentation text.'});
+    const declared=Number(response.headers.get('content-length')||0);if(declared>1500000)return res.status(413).json({ok:false,error:'Documentation page is too large to study in one request.'});
+    let source=await response.text();if(source.length>1500000)source=source.slice(0,1500000);
+    if(/html/i.test(type))source=source.replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ');
+    source=source.trim();if(source.length<120)return res.status(422).json({ok:false,error:'Not enough readable documentation text was found on that page.'});
+    const profile=await runCompatibleAI([{role:'system',content:'You are a cautious API integration researcher. Summarize only what the supplied official documentation supports. Include authentication method, key endpoints, request fields, response fields, media constraints, rate limits, and integration cautions. Distinguish documented facts from anything unknown. Do not invent API endpoints or claim code was installed.'},{role:'user',content:'Provider: '+providerName+'\nDocumentation URL: '+parsed.toString()+'\nDocumentation text:\n'+source.slice(0,120000)}],2200);
+    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'provider_documentation','completed',{providerName,docsUrl:parsed.toString()},{profile}]);
+    res.json({ok:true,profile,jobId});
+  }catch(e){console.error('Provider documentation study failed',e);res.status(502).json({ok:false,error:e.message||'Could not study this documentation page.'});}
+});
+
 app.post('/api/intelligence/storyboard',auth,async(req,res)=>{
   const prompt=String(req.body?.prompt||'').trim().slice(0,3000); if(!prompt)return res.status(400).json({ok:false,error:'A storyboard prompt is required.'});
   try { const answer=await runCompatibleAI([{role:'system',content:'Create a concise, practical storyboard with numbered scenes, shot type, visual action, camera movement, narration and sound notes. Do not claim anything has been rendered.'},{role:'user',content:prompt}]);res.json({ok:true,answer,jobId:randomUUID()}); }
