@@ -4,7 +4,7 @@ AI-powered creative studio and browser-based video editor.
 
 ## Independent migration branch
 
-The `independent-hosting-migration` branch is the active self-hosting workstream. The frontend now uses a local API client rather than importing the proprietary `@appdeploy/client` package. A portable Node/Express API and PostgreSQL schema are in `server/`.
+The `independent-hosting-migration` branch is the active self-hosting workstream. The frontend uses a local API client and no longer imports the proprietary `@appdeploy/client` package. A portable Node/Express API and PostgreSQL schema live in `server/`.
 
 The old `backend/index.ts` is retained as a historical AppDeploy backend reference; it is not the entrypoint for the independent server. The independent server starts with `npm run start`, serves the Vite build from `dist/`, and applies `server/schema.sql` at startup.
 
@@ -16,21 +16,31 @@ The old `backend/index.ts` is retained as a historical AppDeploy backend referen
 4. In one terminal run `npm run api:dev`.
 5. In another terminal run `npm run dev`.
 
-For a production build, run `npm run build` then `npm run start`. The server serves both the built frontend and the API from one origin. Set `MEDIA_DIR` to persistent storage on the host.
+For production, run `npm run build` then `npm run start`. The server serves the frontend and API from one origin. Set `MEDIA_DIR` to persistent storage on the host and `APP_PUBLIC_URL` to the public app URL for shareable team invitations.
 
 ## Provider configuration
 
-- AI planning: OpenAI-compatible endpoint settings `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` (the example uses the DeepSeek Flash endpoint discussed in this project).
+- AI planning and visual Auto Edit: OpenAI-compatible endpoint settings `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`. The example uses the DeepSeek Flash endpoint discussed in this project; Auto Edit additionally requires a model that accepts image inputs.
 - Image generation: `IMAGE_API_KEY`, `IMAGE_API_BASE_URL`, `IMAGE_MODEL`.
 - Video generation: `RUNWAY_API_KEY`.
-- Voice, music, sound effects and transcription: `ELEVENLABS_API_KEY`.
+- Voice, music, sound effects and timed transcription: `ELEVENLABS_API_KEY`.
 
 Never commit `.env` or paste secrets into chat. Add credentials only through the host's encrypted environment-variable settings.
 
 ## Migration status — not production-ready yet
 
-The independent foundation currently includes email/password sessions, PostgreSQL user/project/job tables, cloud project save/load/delete, AI planning/storyboard/caption/scene planning, AI editor command proposals, OpenAI-compatible image generation, Runway text/image-to-video task handling, and ElevenLabs voices/audio/transcription adapters.
+The independent branch currently includes:
+- Email/password accounts with signed HTTP-only sessions.
+- PostgreSQL cloud projects, optimistic save-conflict checks, 10 recovery versions and restore.
+- Shared team board, role-based invitations and shareable invite links (automatic invitation email is not connected).
+- Export usage tracking and idempotent reserve/complete/release endpoints; in-app billing remains disabled.
+- AI production plans, storyboards, caption drafts, 3D scene specifications and editor command proposals.
+- Vision-based Auto Edit planning when the selected AI model supports image input.
+- Image generation, Runway text/image-to-video task handling and ElevenLabs voices/audio/music/transcription.
+- Local editor autosave and local export remain independent of cloud sign-in.
 
-Still to migrate and verify: project version history, team invitations/workspaces, export credits and usage, billing (kept disabled), advanced visual Auto Edit, provider-learning, remaining media/asset management, and full end-to-end browser tests. Some editor actions will remain local until those routes are migrated.
+Still to migrate and verify: provider-learning, full media asset management, account email verification/password recovery, Google OAuth, and complete end-to-end browser tests. Video multi-track export and provider-generated assets need real-account integration tests.
 
-Do not use production traffic or real payments until the full test suite passes and a separate staging deployment has been verified. Original AppDeploy and Floot projects remain untouched.
+CI currently verifies Node server syntax, the Vite production build, and that the frontend no longer imports the AppDeploy client. Passing CI does not prove live provider credentials, database provisioning or deployed app behavior.
+
+Do not route production traffic to this branch until staging is deployed and tested. Original AppDeploy and Floot projects remain untouched. No live payments are enabled.
