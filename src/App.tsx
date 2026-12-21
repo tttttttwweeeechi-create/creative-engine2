@@ -821,12 +821,6 @@ export default function App() {
     }
   }, []);
 
-  const startAccountSignIn = async () => {
-    setAccountError('');
-    setAccountAuthMode('login');
-    setAccountAuthOpen(true);
-  };
-
   const submitAccountAuth = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (accountAuthBusy) return;
