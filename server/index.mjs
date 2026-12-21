@@ -65,8 +65,9 @@ app.get('/api/providers/status',auth,(_req,res)=>{
   const groups=[
     {category:'Video generation',providers:[{id:'runway',name:'Runway',configured:!!process.env.RUNWAY_API_KEY,adapterReady:true}]},
     {category:'Voice, music and sound',providers:[{id:'elevenlabs',name:'ElevenLabs',configured:!!process.env.ELEVENLABS_API_KEY,adapterReady:true}]},
+    {category:'Image generation',providers:[{id:'image-api',name:'Configured image provider',configured:!!((process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY)),adapterReady:true}]},
     {category:'AI planning',providers:[{id:'ai-compatible',name:process.env.AI_PROVIDER_NAME||'Configured AI provider',configured:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL),adapterReady:true}]}
-  ]; res.json({ok:true,groups,providers:{runway:!!process.env.RUNWAY_API_KEY,elevenlabs:!!process.env.ELEVENLABS_API_KEY,intelligence:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL)}});
+  ]; res.json({ok:true,groups,providers:{runway:!!process.env.RUNWAY_API_KEY,elevenlabs:!!process.env.ELEVENLABS_API_KEY,intelligence:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL),image:!!(process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY)}});
 });
 app.get('/api/providers/health',auth,async(_req,res)=>{
   const check=async(name,url,headers)=>{if(!process.env[name])return{status:'missing',message:'Key not configured'};try{const r=await fetch(url,{headers,signal:AbortSignal.timeout(10000)});return r.ok?{status:'connected',message:'Read-only check passed'}:{status:r.status===401?'rejected':r.status===429?'rate_limited':'unavailable',message:'Provider returned HTTP '+r.status};}catch{return{status:'unavailable',message:'Provider could not be reached'};}};
