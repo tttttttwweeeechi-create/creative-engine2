@@ -1,7 +1,7 @@
 name: Independent migration CI
 on:
   push:
-    branches: [independent-hosting-migration]
+    branches: [independent-hosting-migration, ce2-pwa-offline-foundation]
   pull_request:
     branches: [independent-hosting-migration]
 permissions:
