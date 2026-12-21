@@ -27,12 +27,12 @@ For production, run `npm run build` then `npm run start`. The server serves the 
 ## Self-host with Docker Compose
 
 1. Install Docker Desktop (Windows/macOS) or Docker Engine + Compose (Linux).
-2. Copy `.env.example` to `.env`, then set a unique `POSTGRES_PASSWORD` and a different random `JWT_SECRET` (at least 32 characters). Keep the file private.
+2. Copy `.env.docker.example` to `.env`, then set a unique alphanumeric `POSTGRES_PASSWORD` and a different random `JWT_SECRET` (at least 32 characters). Keep the file private.
 3. Run `docker compose up --build -d`.
 4. Open `http://localhost:3000`. The database and uploaded media persist in Docker volumes.
 5. Stop with `docker compose down`. To remove stored database/media too, Docker volume deletion is destructive; do not run it unless you intend to erase all app data.
 
-This is a local self-hosting path, not a public internet deployment. For public access, configure HTTPS, a reverse proxy/domain, backups, and persistent storage first. The container does not automatically install Ollama or any AI model. Local Ollama must be reachable from the app container on a Docker network; a host-only `127.0.0.1` address points inside the container, not to the computer running Docker.
+This is a local self-hosting path, not a public internet deployment. For public access, configure HTTPS, a reverse proxy/domain, backups, and persistent storage first. The container does not automatically install Ollama or any AI model. The local Ollama adapter is currently for a server running directly on the same machine; it is not preconfigured in this Compose template.
 
 ## Provider configuration
 
