@@ -109,6 +109,46 @@ app.post('/api/dimension/scene-plan',auth,async(req,res)=>{
   try {const scene=await runCompatibleAI([{role:'system',content:'Create a structured 3D scene specification with environment, objects, dimensions, materials, lighting, camera and render notes. This is a written plan only, not a rendered 3D asset.'},{role:'user',content:prompt}]);res.json({ok:true,scene,jobId:randomUUID()});}
   catch(e){res.status(502).json({ok:false,error:e.message||'3D scene planning failed.'});}
 });
+
+app.post('/api/motion/auto-edit-plan',auth,async(req,res)=>{
+  const instruction=String(req.body?.instruction||'').trim().slice(0,2000);
+  const rawClips=Array.isArray(req.body?.clips)?req.body.clips.slice(0,40):[];
+  const rawFrames=Array.isArray(req.body?.frames)?req.body.frames.slice(0,5):[];
+  if(!instruction)return res.status(400).json({ok:false,error:'Describe the edit you want.'});
+  if(!rawClips.length)return res.status(400).json({ok:false,error:'Import at least one video clip before using Auto Edit.'});
+  const clips=rawClips.map((v,i)=>({id:typeof v?.id==='string'?v.id.slice(0,100):'',name:typeof v?.name==='string'?v.name.slice(0,120):'Clip '+(i+1),sourceStart:Number(v?.sourceStart),sourceEnd:Number(v?.sourceEnd)}));
+  if(clips.some(c=>!c.id||!Number.isFinite(c.sourceStart)||!Number.isFinite(c.sourceEnd)||c.sourceStart<0||c.sourceEnd<=c.sourceStart)||new Set(clips.map(c=>c.id)).size!==clips.length)return res.status(400).json({ok:false,error:'One or more clips have invalid or duplicate timing.'});
+  if(!rawFrames.length)return res.status(400).json({ok:false,error:'Auto Edit needs at least one decoded video frame.'});
+  const seen=new Set();let total=0;const content=[{type:'text',text:'Instruction: '+instruction+'\nAvailable clips and source ranges: '+JSON.stringify(clips)+'\nInspect the supplied representative still frames and return a conservative, editable timeline plan. Include each source clip exactly once.'}];
+  for(const frame of rawFrames){
+    const id=typeof frame?.clipId==='string'?frame.clipId:'',data=typeof frame?.imageDataUrl==='string'?frame.imageDataUrl:'';
+    const match=data.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if(!clips.some(c=>c.id===id)||seen.has(id)||!match)return res.status(400).json({ok:false,error:'A video frame was missing, duplicated or invalid.'});
+    const bytes=Buffer.from(match[2],'base64');total+=bytes.length;if(bytes.length>2*1024*1024||total>6*1024*1024)return res.status(413).json({ok:false,error:'Visual samples are too large. Try fewer or shorter clips.'});
+    content.push({type:'image_url',image_url:{url:data,detail:'low'}});seen.add(id);
+  }
+  try{
+    const raw=await runCompatibleAI([
+      {role:'system',content:'You are Creative Engine visual edit planner. Inspect only visible information in the supplied representative still frames. Do not infer audio, dialogue, unseen action or clip content. Return ONLY valid JSON with title, summary, filter, speed, clips, warnings and visualNotes. clips must include every supplied clip ID exactly once with sourceStart and sourceEnd inside its supplied range. filter must be original, cinematic, mono, vintage or dream. visualNotes contains id and a short evidence-based note.'},
+      {role:'user',content}
+    ],1800);
+    const cleaned=raw.replace(/^\s*```(?:json)?\s*/i,'').replace(/\s*```\s*$/,'');
+    const candidate=JSON.parse(cleaned),byId=new Map(clips.map(c=>[c.id,c])),used=new Set(),planned=[];let cursor=0;
+    for(const v of (Array.isArray(candidate.clips)?candidate.clips:[])){
+      const source=byId.get(String(v?.id||''));if(!source||used.has(source.id))continue;
+      const requestedStart=Number(v.sourceStart),requestedEnd=Number(v.sourceEnd);
+      const sourceStart=Math.max(source.sourceStart,Math.min(source.sourceEnd-0.25,Number.isFinite(requestedStart)?requestedStart:source.sourceStart));
+      const sourceEnd=Math.max(sourceStart+0.25,Math.min(source.sourceEnd,Number.isFinite(requestedEnd)?requestedEnd:source.sourceEnd));
+      planned.push({id:source.id,sourceStart,sourceEnd,timelineStart:cursor});used.add(source.id);cursor+=sourceEnd-sourceStart;
+    }
+    if(planned.length!==clips.length)throw new Error('The visual model did not safely include every clip. Try a simpler instruction or a vision-capable model.');
+    const filters=['original','cinematic','mono','vintage','dream'];
+    const plan={title:String(candidate.title||'Suggested edit').slice(0,100),summary:String(candidate.summary||'Review this editable timeline plan.').slice(0,500),filter:filters.includes(candidate.filter)?candidate.filter:'original',speed:Math.max(0.5,Math.min(1.5,Number.isFinite(Number(candidate.speed))?Number(candidate.speed):1)),clips:planned,warnings:Array.isArray(candidate.warnings)?candidate.warnings.filter(x=>typeof x==='string').slice(0,5):[],visualNotes:Array.isArray(candidate.visualNotes)?candidate.visualNotes.filter(x=>x&&byId.has(x.id)).map(x=>({id:x.id,note:String(x.note||'').slice(0,250)})).slice(0,5):[]};
+    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'auto_edit_plan','planned',{instruction,clips},{plan}]);
+    res.json({ok:true,jobId,plan});
+  }catch(e){console.error('Auto Edit plan failed',e);res.status(502).json({ok:false,error:e.message||'Auto Edit could not inspect these frames. Check whether the configured AI model supports image input.'});}
+});
+
 app.post('/api/intelligence/editor-command',auth,async(req,res)=>{
   const instruction=String(req.body?.instruction||'').trim().slice(0,2000);const context=req.body?.context&&typeof req.body.context==='object'?req.body.context:{};
   if(!instruction)return res.status(400).json({ok:false,error:'Tell the AI what you want changed.'});
