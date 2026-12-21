@@ -145,10 +145,10 @@ app.post('/api/providers/elevenlabs/transcribe',auth,async(req,res)=>{
     const r=await fetch('https://api.elevenlabs.io/v1/speech-to-text',{method:'POST',headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY},body:form,signal:AbortSignal.timeout(45000)});
     const result=await r.json();if(!r.ok)return res.status(r.status===429?429:502).json({ok:false,error:r.status===429?'ElevenLabs transcription is rate-limited.':'ElevenLabs could not transcribe this file.'});
     const cues=[];let group=[];
-    const flush=()=>{if(!group.length)return;const speaker=group[0].speaker;const caption=group.map(w=>w.text).join(' ').replace(/\\s+([,.!?;:])/g,'$1').trim();cues.push({start:group[0].start,end:Math.max(group[0].end,group[group.length-1].end),text:(speaker?'Speaker '+(Number(String(speaker).replace(/\\D/g,''))+1)+': ':'')+caption});group=[];};
-    for(const word of (Array.isArray(result.words)?result.words:[])){const start=Number(word.start),end=Number(word.end),text=typeof word.text==='string'?word.text.trim():'';if(!text||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)continue;if(word.type==='audio_event'){flush();cues.push({start,end,text:'['+text.replace(/[\\[\\]]/g,'').slice(0,80)+']'});continue;}if(word.type!=='word')continue;const speaker=typeof word.speaker_id==='string'?word.speaker_id:undefined;const last=group[group.length-1];const split=group.length>0&&(group.length>=7||start-group[0].start>=3.5||/[.!?]$/.test(last.text)||(speaker&&group[0].speaker&&speaker!==group[0].speaker));if(split)flush();group.push({text,start,end,speaker});}
+    const flush=()=>{if(!group.length)return;const speaker=group[0].speaker;const caption=group.map(w=>w.text).join(' ').replace(/\s+([,.!?;:])/g,'$1').trim();cues.push({start:group[0].start,end:Math.max(group[0].end,group[group.length-1].end),text:(speaker?'Speaker '+(Number(String(speaker).replace(/\D/g,''))+1)+': ':'')+caption});group=[];};
+    for(const word of (Array.isArray(result.words)?result.words:[])){const start=Number(word.start),end=Number(word.end),text=typeof word.text==='string'?word.text.trim():'';if(!text||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)continue;if(word.type==='audio_event'){flush();cues.push({start,end,text:'['+text.replace(/[\[\]]/g,'').slice(0,80)+']'});continue;}if(word.type!=='word')continue;const speaker=typeof word.speaker_id==='string'?word.speaker_id:undefined;const last=group[group.length-1];const split=group.length>0&&(group.length>=7||start-group[0].start>=3.5||/[.!?]$/.test(last.text)||(speaker&&group[0].speaker&&speaker!==group[0].speaker));if(split)flush();group.push({text,start,end,speaker});}
     flush();if(!cues.length)return res.status(422).json({ok:false,error:'The provider returned no timestamped words.'});
-    const srt=cues.map((cue,i)=>(i+1)+'\\n'+formatSrtTime(cue.start)+' --> '+formatSrtTime(cue.end)+'\\n'+cue.text).join('\\n\\n');
+    const srt=cues.map((cue,i)=>(i+1)+'\n'+formatSrtTime(cue.start)+' --> '+formatSrtTime(cue.end)+'\n'+cue.text).join('\n\n');
     res.json({ok:true,srt,transcript:result.text||'',languageCode:result.language_code||'',cueCount:cues.length,model:'scribe_v3'});
   }catch(e){console.error(e);res.status(502).json({ok:false,error:'Timed captions could not be created. Check your ElevenLabs connection.'});}
 });
@@ -173,80 +173,6 @@ app.post('/api/vision/generate',auth,async(req,res)=>{
 });
 
 app.get('/api/providers/elevenlabs/voices',auth,async(_req,res)=>{if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});const r=await fetch('https://api.elevenlabs.io/v1/voices',{headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY},signal:AbortSignal.timeout(20000)});const data=await r.json();res.status(r.status).json(r.ok?{ok:true,voices:data.voices||[]}: {ok:false,error:'ElevenLabs could not return voices.'});});
-async function elevenAudio(req,res,kind){
-  if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});
-  const prompt=String(req.body?.text||req.body?.prompt||'').trim().slice(0,5000);if(!prompt)return res.status(400).json({ok:false,error:'A description or text is required.'});
-  let url,body;
-  if(kind==='speech'){const voice=String(req.body?.voiceId||'');if(!/^[A-Za-z0-9_-]{2,80}$/.test(voice))return res.status(400).json({ok:false,error:'A valid voice ID is required.'});url='https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent(voice)+'?output_format=mp3_44100_128';body={text:prompt,model_id:'eleven_multilingual_v2'};}
-  else if(kind==='sound'){url='https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';body={text:prompt,duration_seconds:Math.min(22,Math.max(0.5,Number(req.body?.durationSeconds||5)))};}
-  else {url='https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128';body={prompt,music_length_ms:Math.min(180000,Math.max(10000,Number(req.body?.durationSeconds||30)*1000))};}
-  const r=await fetch(url,{method:'POST',headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY,'Content-Type':'application/json',Accept:'audio/mpeg'},body:JSON.stringify(body),signal:AbortSignal.timeout(120000)});if(!r.ok)return res.status(502).json({ok:false,error:'ElevenLabs returned HTTP '+r.status+'.'});const bytes=Buffer.from(await r.arrayBuffer());await mkdir(mediaDir,{recursive:true});const filename='ce-'+randomUUID()+'.mp3';await writeFile(path.join(mediaDir,filename),bytes,{flag:'wx'});res.json({ok:true,audioUrl:'/media/'+filename,filename,provider:'ElevenLabs',jobId:randomUUID()});
-}
-app.post('/api/providers/elevenlabs/speech',auth,(req,res)=>elevenAudio(req,res,'speech'));
-app.post('/api/providers/elevenlabs/sound-effects',auth,(req,res)=>elevenAudio(req,res,'sound'));
-app.post('/api/providers/elevenlabs/music',auth,(req,res)=>elevenAudio(req,res,'music'));
-
-
-app.post('/api/motion/generate',auth,async(req,res)=>{
-  if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,message:'Runway is not configured.'});
-  const prompt=String(req.body?.prompt||'').trim().slice(0,1800),duration=Number(req.body?.durationSeconds||5);
-  if(!prompt)return res.status(400).json({ok:false,message:'A video prompt is required.'});
-  if(!Number.isFinite(duration)||duration<4||duration>30)return res.status(400).json({ok:false,message:'Choose a duration from 4 to 30 seconds.'});
-  try {
-    const r=await fetch('https://api.dev.runwayml.com/v1/text_to_video',{method:'POST',headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:JSON.stringify({model:'seedance2_5',promptText:prompt,duration,ratio:'1280:720'}),signal:AbortSignal.timeout(45000)});
-    const data=await r.json();if(!r.ok)return res.status(r.status===429?429:502).json({ok:false,message:r.status===429?'Runway is busy or rate-limited. Wait before trying again.':'Runway could not accept this video request.'});
-    const taskId=data.id||data.taskId;if(!taskId)return res.status(502).json({ok:false,message:'Runway did not return a task ID.'});
-    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'runway_video','processing',{prompt,durationSeconds:duration},{taskId}]);
-    res.json({ok:true,jobId,taskId,status:'processing',provider:'Runway'});
-  } catch(e){console.error(e);res.status(502).json({ok:false,message:'Runway could not start the video task. No automatic retry was sent.'});}
-});
-app.post('/api/motion/image-to-video',auth,async(req,res)=>{
-  if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,message:'Runway is not configured.'});
-  const prompt=String(req.body?.prompt||'').trim().slice(0,1000),imageDataUrl=String(req.body?.imageDataUrl||''),filename=String(req.body?.filename||'source-image').replace(/[^A-Za-z0-9._-]/g,'_').slice(0,120),duration=Number(req.body?.durationSeconds||5);
-  if(!prompt)return res.status(400).json({ok:false,message:'Describe how the image should move.'});
-  if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl)||imageDataUrl.length>7000000)return res.status(400).json({ok:false,message:'Choose a PNG, JPEG or WebP image no larger than 5 MB.'});
-  if(![5,10].includes(duration))return res.status(400).json({ok:false,message:'Image-to-video supports 5- or 10-second clips.'});
-  try{
-    const r=await fetch('https://api.dev.runwayml.com/v1/image_to_video',{method:'POST',headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:JSON.stringify({model:'seedance2_5',promptImage:imageDataUrl,promptText:prompt,duration}),signal:AbortSignal.timeout(45000)});
-    const data=await r.json();if(!r.ok)return res.status(r.status===429?429:502).json({ok:false,message:r.status===429?'Runway is busy or rate-limited.':'Runway could not accept this image-to-video request.'});
-    const taskId=data.id||data.taskId;if(!taskId)return res.status(502).json({ok:false,message:'Runway did not return a task ID.'});
-    const jobId=randomUUID();await pool.query('INSERT INTO ce_jobs(id,owner_id,kind,status,input_data,output_data) VALUES($1,$2,$3,$4,$5,$6)',[jobId,req.user.id,'runway_video','processing',{mode:'image-to-video',prompt,durationSeconds:duration,sourceImageName:filename},{taskId}]);
-    res.json({ok:true,jobId,taskId,status:'processing',provider:'Runway',mode:'image-to-video'});
-  }catch(e){console.error(e);res.status(502).json({ok:false,message:'Runway could not start the image-to-video task. No automatic retry was sent.'});}
-});
-app.get('/api/motion/task/:taskId',auth,async(req,res)=>{
-  if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,message:'Runway is not configured.'});
-  const taskId=String(req.params.taskId||'');if(!/^[A-Za-z0-9_-]{8,120}$/.test(taskId))return res.status(400).json({ok:false,message:'Invalid video task ID.'});
-  try{
-    const job=await pool.query("SELECT id,status,output_data FROM ce_jobs WHERE owner_id=$1 AND kind='runway_video' AND output_data->>'taskId'=$2 ORDER BY created_at DESC LIMIT 1",[req.user.id,taskId]);
-    if(!job.rowCount)return res.status(404).json({ok:false,message:'Video task was not found for this account.'});
-    const prior=job.rows[0].output_data||{};
-    if(prior.mediaUrl)return res.json({ok:true,status:'completed',videoUrl:prior.mediaUrl,filename:prior.filename||'creative-engine-generated-video.mp4'});
-    const r=await fetch('https://api.dev.runwayml.com/v1/tasks/'+encodeURIComponent(taskId),{headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06'},signal:AbortSignal.timeout(20000)});
-    const data=await r.json();if(!r.ok)return res.status(r.status===429?429:502).json({ok:false,message:'Could not retrieve the Runway task status.'});
-    const status=String(data.status||'UNKNOWN').toUpperCase();
-    if(status==='FAILED'||status==='CANCELED'||status==='CANCELLED'){const message=String(data.failure||'Runway did not complete this video task.').slice(0,300);await pool.query("UPDATE ce_jobs SET status='failed',output_data=$1 WHERE id=$2",[ {...prior,taskStatus:'failed',failure:message},job.rows[0].id]);return res.json({ok:true,status:'failed',message});}
-    if(status!=='SUCCEEDED'&&status!=='COMPLETED')return res.json({ok:true,status:status.toLowerCase()});
-    const outputs=Array.isArray(data.output)?data.output:[];const videoSource=outputs.find(x=>typeof x==='string'&&/^https:\/\//.test(x));
-    if(!videoSource)return res.status(502).json({ok:false,message:'Runway completed the task but did not return a video file.'});
-    const media=await fetch(videoSource,{signal:AbortSignal.timeout(45000)});if(!media.ok)return res.status(502).json({ok:false,message:'The generated video is not downloadable yet. Check again shortly.'});
-    const bytes=Buffer.from(await media.arrayBuffer());if(!bytes.length||bytes.length>60000000)return res.status(413).json({ok:false,message:'The generated video exceeds the 60 MB import limit.'});
-    await mkdir(mediaDir,{recursive:true});const filename='runway-'+taskId+'.mp4';await writeFile(path.join(mediaDir,filename),bytes,{flag:'wx'}).catch(async err=>{if(err.code!=='EEXIST')throw err;});
-    const mediaUrl='/media/'+filename;await pool.query("UPDATE ce_jobs SET status='completed',output_data=$1 WHERE id=$2",[ {...prior,taskStatus:'completed',mediaUrl,filename,provider:'Runway'},job.rows[0].id]);
-    res.json({ok:true,status:'completed',videoUrl:mediaUrl,filename});
-  }catch(e){console.error(e);res.status(502).json({ok:false,message:'The video task could not be checked. Please try again.'});}
-});
-app.use((err,_req,res,_next)=>{console.error('Unhandled API error',err);res.status(500).json({ok:false,error:'An unexpected server error occurred.'});});
-await mkdir(mediaDir,{recursive:true});
-await pool.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
-if (existsSync(path.resolve('dist/index.html'))) {
-  app.use(express.static(path.resolve('dist')));
-  app.use((req,res,next) => {
-    if (req.method === 'GET' && !req.path.startsWith('/api/') && !req.path.startsWith('/media/')) return res.sendFile(path.resolve('dist/index.html'));
-    next();
-  });
-}
-app.listen(port,()=>console.log('Creative Engine API listening on '+port));{if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});const r=await fetch('https://api.elevenlabs.io/v1/voices',{headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY},signal:AbortSignal.timeout(20000)});const data=await r.json();res.status(r.status).json(r.ok?{ok:true,voices:data.voices||[]}: {ok:false,error:'ElevenLabs could not return voices.'});});
 async function elevenAudio(req,res,kind){
   if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});
   const prompt=String(req.body?.text||req.body?.prompt||'').trim().slice(0,5000);if(!prompt)return res.status(400).json({ok:false,error:'A description or text is required.'});
