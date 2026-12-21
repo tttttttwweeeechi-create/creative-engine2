@@ -20,7 +20,7 @@ Offline mode is intentionally limited: the editor shell and previously loaded st
 2. Create a PostgreSQL database and copy `.env.example` to `.env`.
 3. Fill in `DATABASE_URL`, a random `JWT_SECRET`, and only the provider keys you have access to.
 4. In one terminal run `npm run api:dev`.
-5. In another terminal run `npm run dev`.
+5. In another terminal run `npm run dev`. The Vite development server proxies `/api` and `/media` to the backend at `http://127.0.0.1:3000`; set `API_PROXY_TARGET` if your API runs elsewhere.
 
 For production, run `npm run build` then `npm run start`. The server serves the frontend and API from one origin. Set `MEDIA_DIR` and `PRIVATE_MEDIA_DIR` to separate persistent storage locations on the host and `APP_PUBLIC_URL` to the public app URL for shareable team invitations.
 
