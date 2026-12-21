@@ -794,6 +794,7 @@ export default function App() {
     const url = new URL(window.location.href);
     const resetToken = url.searchParams.get('reset');
     const verifyToken = url.searchParams.get('verify');
+    const authError = url.searchParams.get('authError');
     if (resetToken) {
       setAccountAuthToken(resetToken);
       setAccountAuthMode('reset');
@@ -807,9 +808,15 @@ export default function App() {
         .then(() => setAccountError('Email verified successfully. You can now sign in.'))
         .catch(error => setAccountError(error instanceof Error ? error.message : 'Email verification failed.'));
     }
-    if (resetToken || verifyToken) {
+    if (authError) {
+      setAccountAuthMode('login');
+      setAccountAuthOpen(true);
+      setAccountError(authError === 'google_not_configured' ? 'Google sign-in has not been configured by the server administrator yet.' : 'Google sign-in could not be completed. Please try again.');
+    }
+    if (resetToken || verifyToken || authError) {
       url.searchParams.delete('reset');
       url.searchParams.delete('verify');
+      url.searchParams.delete('authError');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
   }, []);
@@ -882,6 +889,7 @@ export default function App() {
           </div>
         </form>
         {accountAuthMode === 'login' && <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode('forgot'); setAccountError(''); }}>Forgot password?</button>}
+        {(accountAuthMode === 'login' || accountAuthMode === 'register') && <button className="provider-learn-button" type="button" onClick={() => window.location.assign('/api/auth/google')}>Continue with Google</button>}
         {accountAuthMode === 'login' || accountAuthMode === 'register' ? <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode(mode => mode === 'login' ? 'register' : 'login'); setAccountError(''); }}>{accountAuthMode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</button> : <button className="provider-learn-button" type="button" onClick={() => { setAccountAuthMode('login'); setAccountError(''); }}>Back to sign in</button>}
       </section>
     </div>
