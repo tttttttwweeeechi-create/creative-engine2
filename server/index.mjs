@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { createAuthEmailRouter, sendVerificationEmail } from './auth-email.mjs';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -28,7 +29,7 @@ app.use('/api/auth', rateLimit({ windowMs: 900000, limit: 30, standardHeaders: '
 app.use(['/api/intelligence', '/api/motion', '/api/vision', '/api/providers/elevenlabs', '/api/providers/learn'], rateLimit({ windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false }));
 
 function setSession(res, user) {
-  const token = jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '7d', issuer: 'creative-engine-2' });
+  const token = jwt.sign({ sub: user.id, email: user.email, ver: Number(user.token_version || 0) }, jwtSecret, { expiresIn: '7d', issuer: 'creative-engine-2' });
   res.setHeader('Set-Cookie', 'ce_session=' + encodeURIComponent(token) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800' + (process.env.NODE_ENV === 'production' ? '; Secure' : ''));
 }
 function sessionToken(req) {
@@ -40,12 +41,12 @@ async function auth(req, res, next) {
   try {
     const token = sessionToken(req); if (!token) return res.status(401).json({ ok:false, error:'Sign in to continue.' });
     const payload = jwt.verify(token, jwtSecret, { issuer:'creative-engine-2' });
-    const result = await pool.query('SELECT id,email,display_name AS "displayName" FROM ce_users WHERE id=$1', [payload.sub]);
-    if (!result.rowCount) return res.status(401).json({ ok:false, error:'Session is no longer valid.' });
+    const result = await pool.query('SELECT id,email,display_name AS "displayName",email_verified_at AS "emailVerifiedAt",token_version FROM ce_users WHERE id=$1', [payload.sub]);
+    if (!result.rowCount || Number(payload.ver || 0) !== Number(result.rows[0].token_version || 0)) return res.status(401).json({ ok:false, error:'Session is no longer valid. Please sign in again.' });
     req.user = result.rows[0]; next();
   } catch { return res.status(401).json({ ok:false, error:'Please sign in again.' }); }
 }
-const safeUser = u => ({ id:u.id, email:u.email, displayName:u.displayName });
+const safeUser = u => ({ id:u.id, email:u.email, displayName:u.displayName, emailVerified:Boolean(u.emailVerifiedAt || u.email_verified_at) });
 
 
 const privateMediaDir = path.resolve(process.env.PRIVATE_MEDIA_DIR || './data/private-media');
@@ -112,16 +113,17 @@ app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1');
 app.post('/api/auth/register', async (req,res) => {
   const email=String(req.body?.email||'').trim().toLowerCase(), password=String(req.body?.password||''), displayName=String(req.body?.displayName||'').trim().slice(0,80);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length<10) return res.status(400).json({ok:false,error:'Enter a valid email and a password of at least 10 characters.'});
-  try { const hash=await bcrypt.hash(password,12); const r=await pool.query('INSERT INTO ce_users(id,email,password_hash,display_name) VALUES($1,$2,$3,$4) RETURNING id,email,display_name AS "displayName"',[randomUUID(),email,hash,displayName||email.split('@')[0]]); setSession(res,r.rows[0]); res.status(201).json({ok:true,user:safeUser(r.rows[0])}); }
+  try { const hash=await bcrypt.hash(password,12); const r=await pool.query('INSERT INTO ce_users(id,email,password_hash,display_name) VALUES($1,$2,$3,$4) RETURNING id,email,display_name AS "displayName",token_version,email_verified_at AS "emailVerifiedAt"',[randomUUID(),email,hash,displayName||email.split('@')[0]]); setSession(res,r.rows[0]); let emailVerificationSent=false; try { emailVerificationSent=await sendVerificationEmail(pool,r.rows[0]); } catch(error) { console.error('Registration verification email failed:',error instanceof Error?error.message:'unknown error'); } res.status(201).json({ok:true,user:safeUser(r.rows[0]),emailVerificationSent}); }
   catch(e) { if(e.code==='23505') return res.status(409).json({ok:false,error:'An account with this email already exists.'}); console.error(e); res.status(500).json({ok:false,error:'Could not create account.'}); }
 });
 app.post('/api/auth/login', async (req,res) => {
   const email=String(req.body?.email||'').trim().toLowerCase(), password=String(req.body?.password||'');
-  try { const r=await pool.query('SELECT id,email,password_hash,display_name AS "displayName" FROM ce_users WHERE email=$1',[email]); const u=r.rows[0]; if(!u || !(await bcrypt.compare(password,u.password_hash))) return res.status(401).json({ok:false,error:'Email or password is incorrect.'}); setSession(res,u); res.json({ok:true,user:safeUser(u)}); }
+  try { const r=await pool.query('SELECT id,email,password_hash,display_name AS "displayName",token_version,email_verified_at AS "emailVerifiedAt" FROM ce_users WHERE email=$1',[email]); const u=r.rows[0]; if(!u || !(await bcrypt.compare(password,u.password_hash))) return res.status(401).json({ok:false,error:'Email or password is incorrect.'}); setSession(res,u); res.json({ok:true,user:safeUser(u)}); }
   catch(e) { console.error(e); res.status(500).json({ok:false,error:'Could not sign in.'}); }
 });
 app.post('/api/auth/logout',(_req,res)=>{res.setHeader('Set-Cookie','ce_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true});});
 app.get('/api/auth/me',auth,(req,res)=>res.json({ok:true,user:safeUser(req.user)}));
+app.use('/api/auth', createAuthEmailRouter({pool,auth}));
 
 app.get('/api/providers/status',auth,(_req,res)=>{
   const groups=[
