@@ -7,10 +7,13 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 const { Pool } = pg;
 const app = express();
 const port = Number(process.env.PORT || 3000);
+const mediaDir = path.resolve(process.env.MEDIA_DIR || './data/media');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined });
 const jwtSecret = process.env.JWT_SECRET;
 if (!process.env.DATABASE_URL || !jwtSecret || jwtSecret.length < 32) { console.error('DATABASE_URL and JWT_SECRET (32+ chars) are required.'); process.exit(1); }
@@ -18,6 +21,7 @@ app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: process.env.APP_ORIGIN || false, credentials: true }));
 app.use(express.json({ limit: '20mb' }));
+app.use('/media', express.static(mediaDir, { fallthrough: false, immutable: true, maxAge: '1y' }));
 app.use('/api/auth', rateLimit({ windowMs: 900000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }));
 app.use('/api/ai', rateLimit({ windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false }));
 
@@ -68,9 +72,9 @@ app.get('/api/providers/health',auth,async(_req,res)=>{
   const [runway,elevenlabs]=await Promise.all([check('RUNWAY_API_KEY','https://api.dev.runwayml.com/v1/organization',{Authorization:'Bearer '+(process.env.RUNWAY_API_KEY||''),'X-Runway-Version':'2024-11-06'}),check('ELEVENLABS_API_KEY','https://api.elevenlabs.io/v1/user/subscription',{'xi-api-key':process.env.ELEVENLABS_API_KEY||''})]); res.json({ok:true,readOnly:true,providers:{runway,elevenlabs}});
 });
 
-app.get('/api/projects',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,description,updated_at AS "updatedAt" FROM ce_projects WHERE owner_id=$1 ORDER BY updated_at DESC',[req.user.id]);res.json({ok:true,projects:r.rows});});
-app.post('/api/projects',auth,async(req,res)=>{const name=String(req.body?.name||'Untitled project').trim().slice(0,120),data=req.body?.data&&typeof req.body.data==='object'?req.body.data:{},id=randomUUID();const r=await pool.query('INSERT INTO ce_projects(id,owner_id,name,description,project_data) VALUES($1,$2,$3,$4,$5) RETURNING id,name,description,updated_at AS "updatedAt"',[id,req.user.id,name,String(req.body?.description||'').slice(0,500),data]);res.status(201).json({ok:true,project:r.rows[0]});});
-app.get('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,description,project_data AS data,updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true,project:r.rows[0]});});
+app.get('/api/projects',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes" FROM ce_projects WHERE owner_id=$1 ORDER BY updated_at DESC',[req.user.id]);res.json({ok:true,items:r.rows});});
+app.post('/api/projects',auth,async(req,res)=>{const name=String(req.body?.name||'Untitled project').trim().slice(0,120),raw=typeof req.body?.projectData==='string'?req.body.projectData:JSON.stringify(req.body?.data||{});if(raw.length>4500000)return res.status(413).json({ok:false,error:'Project exceeds the 4.5 MB cloud-save limit.'});let data;try{data=JSON.parse(raw);}catch{return res.status(400).json({ok:false,error:'Project data is not valid JSON.'});}const projectId=String(req.body?.projectId||'');const expected=String(req.body?.expectedUpdatedAt||'');if(projectId){const prior=await pool.query('SELECT updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2',[projectId,req.user.id]);if(!prior.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});if(!expected||new Date(prior.rows[0].updatedAt).getTime()!==new Date(expected).getTime())return res.status(409).json({ok:false,error:'A newer save exists. Reopen the latest project before updating.'});const updated=await pool.query('UPDATE ce_projects SET name=$1,project_data=$2,updated_at=NOW() WHERE id=$3 AND owner_id=$4 RETURNING id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes"',[name,data,projectId,req.user.id]);return res.json({ok:true,...updated.rows[0],historySaved:false,cleanupPending:false});}const id=randomUUID();const created=await pool.query('INSERT INTO ce_projects(id,owner_id,name,project_data) VALUES($1,$2,$3,$4) RETURNING id,name,updated_at AS "updatedAt",octet_length(project_data::text) AS "sizeBytes"',[id,req.user.id,name,data]);res.status(201).json({ok:true,...created.rows[0],historySaved:false,cleanupPending:false});});
+app.get('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,project_data,updated_at AS "updatedAt" FROM ce_projects WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true,id:r.rows[0].id,name:r.rows[0].name,updatedAt:r.rows[0].updatedAt,projectData:JSON.stringify(r.rows[0].project_data)});});
 app.delete('/api/projects/:id',auth,async(req,res)=>{const r=await pool.query('DELETE FROM ce_projects WHERE id=$1 AND owner_id=$2 RETURNING id',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({ok:false,error:'Project not found.'});res.json({ok:true});});
 
 app.post('/api/intelligence/plan',auth,async(req,res)=>{
@@ -80,7 +84,7 @@ app.post('/api/intelligence/plan',auth,async(req,res)=>{
   catch(e){console.error(e);res.status(502).json({ok:false,error:'AI planning service is unavailable.'});}
 });
 
-app.get('/api/providers/elevenlabs/voices',auth,async(_req,res)=>{if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});const r=await fetch('https://api.elevenlabs.io/v1/voices',{headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY},signal:AbortSignal.timeout(20000)});res.status(r.status).json(await r.json());});
+app.get('/api/providers/elevenlabs/voices',auth,async(_req,res)=>{if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});const r=await fetch('https://api.elevenlabs.io/v1/voices',{headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY},signal:AbortSignal.timeout(20000)});const data=await r.json();res.status(r.status).json(r.ok?{ok:true,voices:data.voices||[]}: {ok:false,error:'ElevenLabs could not return voices.'});});
 async function elevenAudio(req,res,kind){
   if(!process.env.ELEVENLABS_API_KEY)return res.status(503).json({ok:false,error:'ElevenLabs is not configured.'});
   const prompt=String(req.body?.text||req.body?.prompt||'').trim().slice(0,5000);if(!prompt)return res.status(400).json({ok:false,error:'A description or text is required.'});
@@ -88,14 +92,15 @@ async function elevenAudio(req,res,kind){
   if(kind==='speech'){const voice=String(req.body?.voiceId||'');if(!/^[A-Za-z0-9_-]{2,80}$/.test(voice))return res.status(400).json({ok:false,error:'A valid voice ID is required.'});url='https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent(voice)+'?output_format=mp3_44100_128';body={text:prompt,model_id:'eleven_multilingual_v2'};}
   else if(kind==='sound'){url='https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';body={text:prompt,duration_seconds:Math.min(22,Math.max(0.5,Number(req.body?.durationSeconds||5)))};}
   else {url='https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128';body={prompt,music_length_ms:Math.min(180000,Math.max(10000,Number(req.body?.durationSeconds||30)*1000))};}
-  const r=await fetch(url,{method:'POST',headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY,'Content-Type':'application/json',Accept:'audio/mpeg'},body:JSON.stringify(body),signal:AbortSignal.timeout(120000)});if(!r.ok)return res.status(502).json({ok:false,error:'ElevenLabs returned HTTP '+r.status+'.'});res.setHeader('Content-Type','audio/mpeg');res.setHeader('Cache-Control','no-store');res.send(Buffer.from(await r.arrayBuffer()));
+  const r=await fetch(url,{method:'POST',headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY,'Content-Type':'application/json',Accept:'audio/mpeg'},body:JSON.stringify(body),signal:AbortSignal.timeout(120000)});if(!r.ok)return res.status(502).json({ok:false,error:'ElevenLabs returned HTTP '+r.status+'.'});const bytes=Buffer.from(await r.arrayBuffer());await mkdir(mediaDir,{recursive:true});const filename='ce-'+randomUUID()+'.mp3';await writeFile(path.join(mediaDir,filename),bytes,{flag:'wx'});res.json({ok:true,audioUrl:'/media/'+filename,filename,provider:'ElevenLabs',jobId:randomUUID()});
 }
 app.post('/api/providers/elevenlabs/speech',auth,(req,res)=>elevenAudio(req,res,'speech'));
 app.post('/api/providers/elevenlabs/sound-effects',auth,(req,res)=>elevenAudio(req,res,'sound'));
 app.post('/api/providers/elevenlabs/music',auth,(req,res)=>elevenAudio(req,res,'music'));
 
-app.post('/api/motion/generate',auth,async(req,res)=>{if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,error:'Runway is not configured.'});const prompt=String(req.body?.prompt||'').trim().slice(0,1000);if(!prompt)return res.status(400).json({ok:false,error:'A video prompt is required.'});const r=await fetch('https://api.dev.runwayml.com/v1/text_to_video',{method:'POST',headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:JSON.stringify({model:process.env.RUNWAY_MODEL||'gen4_turbo',promptText:prompt,duration:Math.min(10,Math.max(5,Number(req.body?.durationSeconds||5))),ratio:'1280:720'}),signal:AbortSignal.timeout(45000)});res.status(r.status).json(await r.json());});
-app.get('/api/motion/task/:taskId',auth,async(req,res)=>{if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,error:'Runway is not configured.'});const r=await fetch('https://api.dev.runwayml.com/v1/tasks/'+encodeURIComponent(req.params.taskId),{headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06'},signal:AbortSignal.timeout(20000)});res.status(r.status).json(await r.json());});
+app.post('/api/motion/generate',auth,async(req,res)=>{if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,error:'Runway is not configured.'});const prompt=String(req.body?.prompt||'').trim().slice(0,1000);if(!prompt)return res.status(400).json({ok:false,error:'A video prompt is required.'});const r=await fetch('https://api.dev.runwayml.com/v1/text_to_video',{method:'POST',headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:JSON.stringify({model:process.env.RUNWAY_MODEL||'gen4_turbo',promptText:prompt,duration:Math.min(10,Math.max(5,Number(req.body?.durationSeconds||5))),ratio:'1280:720'}),signal:AbortSignal.timeout(45000)});const data=await r.json();res.status(r.status).json(r.ok?{ok:true,taskId:data.id||data.taskId,status:data.status||'PENDING'}:{ok:false,message:data.error||'Runway rejected the request.'});});
+app.get('/api/motion/task/:taskId',auth,async(req,res)=>{if(!process.env.RUNWAY_API_KEY)return res.status(503).json({ok:false,error:'Runway is not configured.'});const r=await fetch('https://api.dev.runwayml.com/v1/tasks/'+encodeURIComponent(req.params.taskId),{headers:{Authorization:'Bearer '+process.env.RUNWAY_API_KEY,'X-Runway-Version':'2024-11-06'},signal:AbortSignal.timeout(20000)});const data=await r.json();const status=String(data.status||'processing').toLowerCase();const output=Array.isArray(data.output)?data.output[0]:data.output;res.status(r.status).json(r.ok?{ok:true,status:status==='succeeded'?'completed':status==='failed'?'failed':status,videoUrl:typeof output==='string'?output:output?.url,filename:'creative-engine-generated-video.mp4',message:data.failure||undefined}:{ok:false,message:'Could not retrieve Runway task.'});});
 
 app.use((err,_req,res,_next)=>{console.error('Unhandled API error',err);res.status(500).json({ok:false,error:'An unexpected server error occurred.'});});
+await mkdir(mediaDir,{recursive:true});
 app.listen(port,()=>console.log('Creative Engine API listening on '+port));
