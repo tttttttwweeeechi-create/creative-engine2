@@ -51,9 +51,25 @@ try {
   const workerUrl = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL || '');
   assert.match(workerUrl, /service-worker\.js$/, 'The app should be controlled by its offline service worker.');
 
+  const cachedAssets = await page.evaluate(async () => {
+    const cache = await caches.open('creative-engine-shell-v1');
+    return (await cache.keys()).map(request => new URL(request.url).pathname);
+  });
+  assert.ok(cachedAssets.some(path => /\\.js$/.test(path)), 'The offline cache should contain the app JavaScript bundle: ' + JSON.stringify(cachedAssets));
+  assert.ok(cachedAssets.some(path => /\\.css$/.test(path)), 'The offline cache should contain the app stylesheet: ' + JSON.stringify(cachedAssets));
+
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
-  await page.locator('#root > *').first().waitFor({ timeout: 15000 });
+  try {
+    await page.locator('#root > *').first().waitFor({ timeout: 15000 });
+  } catch {
+    const diagnostics = await page.evaluate(async () => ({
+      root: document.querySelector('#root')?.innerHTML || '',
+      body: document.body.innerText.slice(0, 1200),
+      caches: await caches.keys(),
+    }));
+    throw new Error('Offline app shell did not render. Diagnostics: ' + JSON.stringify({ diagnostics, pageErrors, consoleErrors, failedRequests, cachedAssets }));
+  }
   assert.equal(await page.title(), 'Creative Engine 2', 'The cached app shell should reopen without internet access.');
   assert.ok(await page.locator('#root').evaluate(element => element.childElementCount > 0), 'The offline app shell should render.');
 
