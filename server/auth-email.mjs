@@ -51,7 +51,7 @@ export function createAuthEmailRouter({pool,auth}) {
 
   router.post('/password-reset/request', async (req,res) => {
     const email = String(req.body?.email||'').trim().toLowerCase();
-    if (/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) && emailConfigured()) {
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && emailConfigured()) {
       try {
         const user = await pool.query('SELECT id,email FROM ce_users WHERE email=$1',[email]);
         if (user.rowCount) {
