@@ -142,10 +142,28 @@ try {
     mimeType: 'video/webm',
     buffer: Buffer.from(generatedVideo.base64, 'base64'),
   });
-  await page.waitForFunction(() => {
-    const video = document.querySelector('video');
-    return Boolean(video && Number.isFinite(video.duration) && video.duration > 0);
-  }, undefined, { timeout: 20000 });
+  try {
+    await page.waitForFunction(() => {
+      const video = document.querySelector('video');
+      return Boolean(video && Number.isFinite(video.duration) && video.duration > 0);
+    }, undefined, { timeout: 20000 });
+  } catch {
+    const diagnostics = await page.evaluate(() => ({
+      body: document.body.innerText.slice(0, 1800),
+      videos: Array.from(document.querySelectorAll('video')).map(video => ({
+        src: video.getAttribute('src'),
+        currentSrc: video.currentSrc,
+        duration: video.duration,
+        readyState: video.readyState,
+        error: video.error?.message || null,
+      })),
+      fileInputs: Array.from(document.querySelectorAll('input[type="file"]')).map(input => ({
+        accept: input.getAttribute('accept'),
+        files: Array.from(input.files || []).map(file => ({name:file.name,size:file.size,type:file.type})),
+      })),
+    }));
+    throw new Error('Imported test video did not become playable. Diagnostics: ' + JSON.stringify({ diagnostics, pageErrors, consoleErrors, failedRequests }));
+  }
   await page.locator('button.export-btn').first().click();
   const exportDialog = page.getByRole('dialog', { name: 'Export settings' });
   await exportDialog.waitFor();
