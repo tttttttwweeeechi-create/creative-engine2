@@ -6,13 +6,22 @@ const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] }
 const context = await browser.newContext();
 const page = await context.newPage();
 const pageErrors = [];
+const consoleErrors = [];
+const failedRequests = [];
 page.on('pageerror', error => pageErrors.push(error.message));
+page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+page.on('requestfailed', request => failedRequests.push({ url: request.url(), error: request.failure()?.errorText }));
 
 try {
   const response = await page.goto(base + '/', { waitUntil: 'networkidle' });
   assert.ok(response?.ok(), 'The app homepage should return a successful response.');
   assert.equal(await page.title(), 'Creative Engine 2', 'The browser should load the Creative Engine app.');
-  await page.locator('#root > *').first().waitFor({ timeout: 15000 });
+  try {
+    await page.locator('#root > *').first().waitFor({ timeout: 15000 });
+  } catch {
+    const diagnostics = await page.evaluate(() => ({ root: document.querySelector('#root')?.innerHTML || '', body: document.body.innerText.slice(0, 1200) }));
+    throw new Error('React did not render. Diagnostics: ' + JSON.stringify({ diagnostics, pageErrors, consoleErrors, failedRequests }));
+  }
   assert.ok(await page.locator('#root').evaluate(element => element.childElementCount > 0), 'React should render the editor into the app root.');
 
   const health = await context.request.get(base + '/api/health');
