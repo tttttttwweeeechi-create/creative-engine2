@@ -502,6 +502,8 @@ export default function App() {
   const [accountAuthPassword, setAccountAuthPassword] = useState('');
   const [accountAuthName, setAccountAuthName] = useState('');
   const [accountAuthBusy, setAccountAuthBusy] = useState(false);
+  const [emailVerificationBusy, setEmailVerificationBusy] = useState(false);
+  const [emailVerificationMessage, setEmailVerificationMessage] = useState('');
   const [cloudAssetItems, setCloudAssetItems] = useState<Array<{id:string;name:string;mimeType:string;sizeBytes:number;fileUrl:string;createdAt:string}>>([]);
   const [cloudAssetsLoading, setCloudAssetsLoading] = useState(false);
   const [cloudAssetsBusy, setCloudAssetsBusy] = useState(false);
@@ -778,7 +780,7 @@ export default function App() {
   useEffect(() => {
     let active = true;
     auth.getUser()
-      .then(user => { if (active) setAccountUser(user ? { userId: user.userId, email: user.email, name: user.name } : null); })
+      .then(user => { if (active) setAccountUser(user ? { userId: user.userId, email: user.email, name: user.name, emailVerified: user.emailVerified } : null); })
       .catch(err => { if (active) setAccountError(err instanceof Error ? err.message : 'Account session could not be restored.'); })
       .finally(() => { if (active) setAccountLoading(false); });
     return () => { active = false; };
@@ -805,7 +807,7 @@ export default function App() {
       setAccountAuthMode('login');
       setAccountAuthOpen(true);
       api.post('/api/auth/email-verification/confirm', { token: verifyToken })
-        .then(() => setAccountError('Email verified successfully. You can now sign in.'))
+        .then(() => { setAccountError('Email verified successfully. You can now sign in.'); setAccountUser(current => current ? { ...current, emailVerified:true } : current); })
         .catch(error => setAccountError(error instanceof Error ? error.message : 'Email verification failed.'));
     }
     if (authError) {
@@ -862,6 +864,21 @@ export default function App() {
       setAccountError(err instanceof Error ? err.message : 'Account access failed. Please try again.');
     } finally {
       setAccountAuthBusy(false);
+    }
+  };
+
+  const resendEmailVerification = async () => {
+    if (emailVerificationBusy) return;
+    setEmailVerificationBusy(true);
+    setEmailVerificationMessage('');
+    try {
+      const response = await api.post<{message:string}>('/api/auth/email-verification/request');
+      setEmailVerificationMessage(response.data.message || 'Verification email sent.');
+      if (response.data.message?.includes('already verified')) setAccountUser(current => current ? { ...current, emailVerified:true } : current);
+    } catch (error) {
+      setEmailVerificationMessage(error instanceof Error ? error.message : 'Could not send the verification email.');
+    } finally {
+      setEmailVerificationBusy(false);
     }
   };
 
@@ -3470,6 +3487,7 @@ export default function App() {
               <div><b>{accountLoading ? 'Restoring account…' : accountUser ? (accountUser.name || accountUser.email || 'Signed in') : 'Save projects across devices'}</b><small>{accountUser ? accountUser.email || 'Creative Engine account connected' : 'Create an account or sign in with email to use private cloud projects.'}</small></div>
               {accountUser ? <button className="provider-refresh" onClick={() => void signOutAccount()}>Sign out</button> : <button className="provider-learn-button" disabled={accountLoading} onClick={() => void startAccountSignIn()}>Sign in</button>}
             </div>
+            {accountUser && !accountUser.emailVerified && <div className="cloud-current-project"><b>Email address not verified</b><span>Verify your email to make account recovery easier.</span><button className="provider-learn-button" disabled={emailVerificationBusy} onClick={() => void resendEmailVerification()}>{emailVerificationBusy ? 'Sending…' : 'Resend verification email'}</button>{emailVerificationMessage && <small>{emailVerificationMessage}</small>}</div>}
             {accountError && <div className="ai-lab-error" role="alert">{accountError}</div>}
             {cloudProjectError && <div className="ai-lab-error" role="alert">{cloudProjectError}</div>}
             {cloudSaveRetryAvailable && activeCloudProjectId && !cloudProjectConflictId && <div className="cloud-current-project"><b>Cloud save can be retried</b><span>Your editor still has its local copy. Retry updates the same cloud project; it will not create a second project.</span><button className="provider-learn-button" disabled={cloudProjectBusy} onClick={() => void saveCloudProject()}>{cloudProjectBusy ? 'Retrying…' : 'Retry cloud save'}</button></div>}
