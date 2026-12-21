@@ -21,7 +21,15 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process
 const jwtSecret = process.env.JWT_SECRET;
 if (!process.env.DATABASE_URL || !jwtSecret || jwtSecret.length < 32) { console.error('DATABASE_URL and JWT_SECRET (32+ chars) are required.'); process.exit(1); }
 app.disable('x-powered-by');
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+      mediaSrc: ["'self'", 'blob:', 'https:'],
+    },
+  },
+}));
 app.use(cors({ origin: process.env.APP_ORIGIN || false, credentials: true }));
 app.use(express.json({ limit: '20mb' }));
 app.use('/media', express.static(mediaDir, { fallthrough: false, immutable: true, maxAge: '1y' }));
