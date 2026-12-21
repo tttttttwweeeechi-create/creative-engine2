@@ -68,8 +68,8 @@ app.get('/api/providers/status',auth,(_req,res)=>{
     {category:'Video generation',providers:[{id:'runway',name:'Runway',configured:!!process.env.RUNWAY_API_KEY,adapterReady:true}]},
     {category:'Voice, music and sound',providers:[{id:'elevenlabs',name:'ElevenLabs',configured:!!process.env.ELEVENLABS_API_KEY,adapterReady:true}]},
     {category:'Image generation',providers:[{id:'gemini-image',name:'Google Gemini',configured:!!process.env.GEMINI_API_KEY,adapterReady:true},{id:'huggingface-image',name:'Hugging Face Inference',configured:!!process.env.HF_TOKEN,adapterReady:true},{id:'image-api',name:'OpenAI-compatible image API',configured:!!(process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY),adapterReady:true}]},
-    {category:'AI planning',providers:[{id:'ai-compatible',name:process.env.AI_PROVIDER_NAME||'Configured compatible AI provider',configured:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL),adapterReady:true},{id:'gemini',name:'Google Gemini',configured:!!process.env.GEMINI_API_KEY,adapterReady:true}]}
-  ]; res.json({ok:true,groups,providers:{runway:!!process.env.RUNWAY_API_KEY,elevenlabs:!!process.env.ELEVENLABS_API_KEY,intelligence:!!((process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL)||process.env.GEMINI_API_KEY),gemini:!!process.env.GEMINI_API_KEY,huggingface:!!process.env.HF_TOKEN,image:!!(process.env.GEMINI_API_KEY||process.env.HF_TOKEN||process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY)}});
+    {category:'AI planning',providers:[{id:'ai-compatible',name:process.env.AI_PROVIDER_NAME||'Configured compatible AI provider',configured:!!(process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL),adapterReady:true},{id:'gemini',name:'Google Gemini',configured:!!process.env.GEMINI_API_KEY,adapterReady:true},{id:'huggingface',name:'Hugging Face Inference',configured:!!process.env.HF_TOKEN,adapterReady:true}]}
+  ]; res.json({ok:true,groups,providers:{runway:!!process.env.RUNWAY_API_KEY,elevenlabs:!!process.env.ELEVENLABS_API_KEY,intelligence:!!((process.env.AI_API_KEY&&process.env.AI_BASE_URL&&process.env.AI_MODEL)||process.env.GEMINI_API_KEY||process.env.HF_TOKEN),gemini:!!process.env.GEMINI_API_KEY,huggingface:!!process.env.HF_TOKEN,image:!!(process.env.GEMINI_API_KEY||process.env.HF_TOKEN||process.env.IMAGE_API_KEY||process.env.OPENAI_API_KEY)}});
 });
 app.get('/api/providers/health',auth,async(_req,res)=>{
   const check=async(name,url,headers)=>{if(!process.env[name])return{status:'missing',message:'Key not configured'};try{const r=await fetch(url,{headers,signal:AbortSignal.timeout(10000)});return r.ok?{status:'connected',message:'Read-only check passed'}:{status:r.status===401?'rejected':r.status===429?'rate_limited':'unavailable',message:'Provider returned HTTP '+r.status};}catch{return{status:'unavailable',message:'Provider could not be reached'};}};
@@ -265,7 +265,7 @@ async function runCompatibleAI(messages, maxTokens = 1800) {
       }
       return { role: message.role === 'assistant' ? 'model' : 'user', parts };
     }).filter(item => item.parts.length);
-    const model = process.env.GEMINI_TEXT_MODEL || 'gemini-3.1-flash';
+    const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'POST',
       headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
@@ -282,7 +282,22 @@ async function runCompatibleAI(messages, maxTokens = 1800) {
     if (!answer) throw new Error('Gemini returned no text response.');
     return answer;
   }
-  throw new Error('Configure an OpenAI-compatible AI provider or a Gemini API key in the host secrets.');
+  if (process.env.HF_TOKEN) {
+    const hasImages = messages.some(m => Array.isArray(m.content) && m.content.some(part => part.type === 'image_url'));
+    const client = new InferenceClient(process.env.HF_TOKEN);
+    const result = await client.chatCompletion({
+      provider: 'auto',
+      model: hasImages ? (process.env.HF_VISION_MODEL || 'Qwen/Qwen2.5-VL-7B-Instruct') : (process.env.HF_CHAT_MODEL || 'meta-llama/Llama-3.1-8B-Instruct'),
+      messages,
+      max_tokens: maxTokens,
+      temperature: 0.25,
+    });
+    const content = result.choices?.[0]?.message?.content;
+    const answer = typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part.text || '').join('') : '';
+    if (!answer.trim()) throw new Error('Hugging Face returned no text response.');
+    return answer.trim();
+  }
+  throw new Error('Configure the Xkiro-compatible API, Gemini API, or Hugging Face Inference Providers in the host secrets.');
 }
 
 app.post('/api/providers/learn',auth,async(req,res)=>{
